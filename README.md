@@ -13,18 +13,13 @@ The AI assistant and MCP tools are server-side capabilities. Assistant database 
 
 ## Requirements
 
-- Node.js 20 or newer and npm
+- Node.js 22 or newer and npm
 - Docker Desktop (optional, for a local PostgreSQL instance)
 
 ## Run locally
 
-1. Copy `.env.example` to `.env` and set local values.
-2. Start PostgreSQL with `docker compose up -d postgres` if you need a local database.
-3. Install dependencies from the repository root with `npm install`.
-4. Start the website with `npm run dev --workspace frontend`.
-5. Open the URL printed by Vite (normally `http://localhost:5173`).
+See the [Backend handoff for the team](docs/backend-handoff.md) for setup, the current milestone, verification, and remaining work. Use the [Agent continuation guide](docs/backend-agent-handoff.md) for API contracts and ownership boundaries.
 
-The current starter provides a responsive seven-screen UI preview. The screens cover sign-in, dashboard, retail browsing, AI assistant, admin record forms, employee management, and business audit records. The backend folder contains setup scaffolding only; no API runtime or business logic is implemented yet. Live authentication, retail queries, exports, form writes, audit persistence, and MCP-backed AI behavior must be implemented against the approved requirements and dataset.
 
 ## Project references
 

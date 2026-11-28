@@ -17,6 +17,7 @@ const groups = [
 ]
 
 const icons = {
+  'Change password': '⚿',
   Dashboard: '▦',
   'Retail data': '▤',
   'AI assistant': '✳',
@@ -26,6 +27,7 @@ const icons = {
 }
 
 const descriptions = {
+  'Change password': 'Update your account password.',
   Dashboard:
     'Live business intelligence and sales transaction KPIs across approved PostgreSQL retail tables.',
   'Retail data': 'Explore permitted retail transactions and records.',
@@ -36,6 +38,7 @@ const descriptions = {
 }
 
 const pageTitles = {
+  'Change password': 'Change Password',
   Dashboard: 'Retail Performance Dashboard',
   'Retail data': 'Retail Data Browsing',
   'AI assistant': 'AI Assistant',
@@ -44,14 +47,12 @@ const pageTitles = {
   'Business audit records': 'Business Audit Records',
 }
 
-export default function AppShell({ activePage, onNavigate, onSignOut, darkMode, onToggleTheme, children }) {
+export default function AppShell({ activePage, onNavigate, onSignOut, user, message, darkMode, onToggleTheme, children }) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const [exportMessage, setExportMessage] = useState('')
 
   const navigateTo = (page) => {
     onNavigate(page)
     setMenuOpen(false)
-    setExportMessage('')
   }
 
   return (
@@ -88,7 +89,7 @@ export default function AppShell({ activePage, onNavigate, onSignOut, darkMode, 
           ×
         </button>
         <nav className="main-nav" id="main-navigation" aria-label="Main navigation">
-          {groups.map((group) => (
+          {groups.filter((group) => user?.role !== 'employee' || group.label !== 'Business admin').map((group) => (
             <div className="nav-group" key={group.label}>
               <p className="nav-caption">{group.label}</p>
               {group.pages.map((page) => (
@@ -109,12 +110,14 @@ export default function AppShell({ activePage, onNavigate, onSignOut, darkMode, 
               ))}
             </div>
           ))}
+          {user && <button className="nav-item" onClick={() => navigateTo('Change password')}
+            aria-current={activePage === 'Change password' ? 'page' : undefined}>Change password</button>}
         </nav>
         <div className="profile-card">
-          <span className="avatar">P</span>
+          <span className="avatar">{user?.fullName[0] || "P"}</span>
           <span>
-            <strong>UI Preview</strong>
-            <small>Not authenticated · no data access</small>
+            <strong>{user?.fullName || "UI Preview"}</strong>
+            <small>{user ? (user.role === "admin" ? "Business Admin" : "Employee") : "Preview mode"}</small>
           </span>
           <button
             className="sign-out"
@@ -214,25 +217,11 @@ export default function AppShell({ activePage, onNavigate, onSignOut, darkMode, 
                 >
                   ▤ &nbsp; Ask AI Assistant
                 </button>
-                <button
-                  className="button button-primary"
-                  onClick={() =>
-                    setExportMessage(
-                      'PDF export is not connected in UI preview mode.',
-                    )
-                  }
-                >
-                  ▣ &nbsp; Export Report (PDF)
-                </button>
               </>
             )}
           </div>
         </header>
-        {exportMessage && (
-          <div className="export-preview-message" role="status">
-            {exportMessage}
-          </div>
-        )}
+        {message && <p role="status">{message}</p>}
         {children}
         <SiteFooter />
       </main>

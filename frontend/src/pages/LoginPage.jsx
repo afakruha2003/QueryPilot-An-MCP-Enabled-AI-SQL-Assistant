@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import SiteFooter from '../components/SiteFooter.jsx'
 
-export default function LoginPage({ onPreview, onSignIn, message, darkMode, onToggleTheme }) {
+export default function LoginPage({ onPreview, onSignIn, onRecover, message, busy, darkMode, onToggleTheme }) {
   const [showPassword, setShowPassword] = useState(false)
   return (
     <main className="login-page">
@@ -37,17 +37,6 @@ export default function LoginPage({ onPreview, onSignIn, message, darkMode, onTo
       </header>
 
       <div className="login-center">
-        <div className="session-notice">
-          <span aria-hidden="true">◷</span>
-          <div>
-            <strong>Session expired</strong>
-            <p>
-              Your session ended after 30 minutes of inactivity to protect
-              sensitive retail data. Please sign in again.
-            </p>
-          </div>
-        </div>
-
         <section className="login-card">
           <p className="eyebrow">SECURE WORKSPACE</p>
           <h1>Sign in</h1>
@@ -59,7 +48,7 @@ export default function LoginPage({ onPreview, onSignIn, message, darkMode, onTo
           <form
             onSubmit={(event) => {
               event.preventDefault()
-              onSignIn()
+              onSignIn(Object.fromEntries(new FormData(event.currentTarget)))
             }}
           >
             <label className="field-label" htmlFor="username">
@@ -68,6 +57,7 @@ export default function LoginPage({ onPreview, onSignIn, message, darkMode, onTo
             <input
               id="username"
               name="username"
+              required
               autoComplete="username"
               placeholder="Enter your username"
             />
@@ -79,6 +69,7 @@ export default function LoginPage({ onPreview, onSignIn, message, darkMode, onTo
               <input
                 id="password"
                 name="password"
+                required
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 placeholder="Enter your password"
@@ -91,7 +82,7 @@ export default function LoginPage({ onPreview, onSignIn, message, darkMode, onTo
               </button>
             </div>
 
-            <button className="button button-primary sign-in-button" type="submit">
+            <button className="button button-primary sign-in-button" type="submit" disabled={busy}>
               ↪ &nbsp; Sign in
             </button>
           </form>
@@ -106,7 +97,8 @@ export default function LoginPage({ onPreview, onSignIn, message, darkMode, onTo
             Use your organization credentials. Passwords and recovery details
             are never shown in the preview.
           </p>
-          <button className="preview-link" onClick={onPreview}>
+          <button className="preview-link" onClick={onRecover} disabled={busy}>Forgot administrator password?</button>
+          <button className="preview-link" onClick={onPreview} disabled={busy}>
             ◉ &nbsp; Enter UI preview
           </button>
           <p className="login-footnote centered">
