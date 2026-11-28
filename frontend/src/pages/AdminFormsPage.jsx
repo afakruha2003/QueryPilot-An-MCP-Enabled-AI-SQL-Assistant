@@ -1,134 +1,134 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { api } from '../api.js'
 
-const formTabs = ['Form', 'Validation', 'Conflict', 'History']
+export default function AdminFormsPage({ user }) {
+  const [catalog, setCatalog] = useState(null)
+  const [form, setForm] = useState('')
+  const [fields, setFields] = useState([])
+  const [lookupId, setLookupId] = useState('')
+  const [record, setRecord] = useState(null)
+  const [values, setValues] = useState({})
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
 
-const tabContent = {
-  Validation: {
-    title: 'Validation preview',
-    description:
-      'Required fields, allowed values, data types, and relationship checks are defined by approved form configuration and enforced by the backend.',
-  },
-  Conflict: {
-    title: 'Stale edit protection',
-    description:
-      'Updates will be rejected or routed through an explicit conflict flow if the record has changed since it was opened.',
-  },
-  History: {
-    title: 'Change history',
-    description:
-      'Successful changes create business audit events. No record history is available in preview mode.',
-  },
-}
+  useEffect(() => {
+    if (!user) return
+    const request = new AbortController()
+    api('/retail/forms', { signal: request.signal }).then(setCatalog).catch((error) => {
+      if (!request.signal.aborted) setMessage(error.message)
+    })
+    return () => request.abort()
+  }, [user])
 
-export default function AdminFormsPage() {
-  const [tab, setTab] = useState('Form')
-  const [notice, setNotice] = useState('')
+  useEffect(() => {
+    if (!form) return
+    const request = new AbortController()
+    api('/retail/forms/' + encodeURIComponent(form), { signal: request.signal })
+      .then((data) => setFields(data.fields))
+      .catch((error) => { if (!request.signal.aborted) setMessage(error.message) })
+    return () => request.abort()
+  }, [form])
 
-  const submitForm = (event) => {
+  function clear() {
+    setRecord(null)
+    setValues({})
+    setMessage('')
+  }
+
+  function selectForm(event) {
+    setForm(event.target.value)
+    setFields([])
+    setLookupId('')
+    clear()
+  }
+
+  const base = '/retail/forms/' + encodeURIComponent(form) + '/records'
+
+  async function loadRecord(event) {
     event.preventDefault()
-    setNotice('Cannot save: no approved form configuration is active.')
+    setBusy(true)
+    setMessage('')
+    try {
+      const { record: existing } = await api(base + '/' + encodeURIComponent(lookupId.trim()))
+      setRecord(existing)
+      setValues(existing.values)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function save(event) {
+    event.preventDefault()
+    setBusy(true)
+    setMessage('')
+    try {
+      const { record: saved } = await api(record ? base + '/' + encodeURIComponent(record.id) : base, {
+        method: record ? 'PUT' : 'POST',
+        body: {
+          dataset: catalog.dataset.id, configurationVersion: catalog.dataset.version,
+          recordVersion: record?.version, values,
+        },
+      })
+      setRecord(saved)
+      setLookupId(saved.id)
+      setValues(saved.values)
+      setMessage('Saved record ' + saved.id + '.')
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
-    <>
-      <section className="notice config-notice">
-        <span className="notice-dot" />
+    <section className="panel form-page-panel">
+      <div className="section-heading">
         <div>
-          <strong>Approved configuration required</strong>
-          <p>
-            Record forms are generated from the technical team's allowlist.
-            Historical sales values, unauthorized fields, and record deletions
-            remain protected.
-          </p>
+          <h2>Approved record forms</h2>
+          <p className="muted">{catalog ? catalog.dataset.label + ' · Version ' + catalog.dataset.version :
+            'Approved configuration required.'}</p>
         </div>
-      </section>
-
-      <section className="panel form-page-panel">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">RETAIL RECORD MANAGEMENT</p>
-            <h2>Approved record forms</h2>
-            <p className="muted">Add or update only configured fields.</p>
+        <span className="permission-pill">Admin workflow</span>
+      </div>
+      <label className="field-label" htmlFor="record-type">Record type</label>
+      <select id="record-type" value={form} onChange={selectForm} disabled={!catalog || busy}>
+        <option value="">{catalog ? 'Select a record type' : 'No approved record types available'}</option>
+        {catalog?.forms.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}
+      </select>
+      {fields.length > 0 && <>
+        <form className="data-toolbar" onSubmit={loadRecord}>
+          <label>Record ID
+            <input value={lookupId} onChange={(event) => setLookupId(event.target.value)} maxLength={120} required />
+          </label>
+          <button className="button button-secondary" disabled={busy}>Open existing record</button>
+          <button type="button" className="button button-secondary" disabled={busy} onClick={clear}>Start a new record</button>
+        </form>
+        <form className="record-form" onSubmit={save}>
+          <h3>{record ? 'Edit record ' + record.id : 'Add a record'}</h3>
+          <div className="field-grid">
+            {fields.map(({ name, label, type, required, options, maxLength }) => {
+              const props = {
+                value: values[name] ?? '', required, disabled: busy,
+                onChange: (event) => setValues({ ...values, [name]: event.target.value }),
+              }
+              return <label key={name}>
+                <span className="field-label">{label}</span>
+                {options ? <select {...props}>
+                  <option value="">Select {label}</option>
+                  {options.map((option) => typeof option === 'string'
+                    ? <option key={option}>{option}</option>
+                    : <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select> : <input {...props} maxLength={maxLength} type={type === 'integer' ? 'number' : 'text'}
+                  min={type === 'integer' ? -2147483648 : undefined} max={type === 'integer' ? 2147483647 : undefined} />}
+              </label>
+            })}
           </div>
-          <span className="permission-pill">Admin workflow · preview only</span>
-        </div>
-
-        <div className="form-tabs" role="tablist" aria-label="Form states">
-          {formTabs.map((item) => (
-            <button
-              role="tab"
-              aria-selected={tab === item}
-              className={tab === item ? 'active' : ''}
-              key={item}
-              onClick={() => setTab(item)}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-
-        {tab === 'Form' && (
-          <form className="record-form" onSubmit={submitForm}>
-            <div className="form-heading">
-              <div>
-                <h3>Select an approved form</h3>
-                <p className="muted">
-                  Available record types and fields come from the active
-                  technical configuration.
-                </p>
-              </div>
-              <span className="empty-form-icon">☷</span>
-            </div>
-
-            <label className="field-label" htmlFor="record-type">
-              Record type
-            </label>
-            <select id="record-type" disabled>
-              <option>No approved record types available</option>
-            </select>
-
-            <div className="form-placeholder">
-              <span aria-hidden="true">▤</span>
-              <strong>Form fields are not configured</strong>
-              <p>
-                When a validated mapping is active, this area will show
-                approved labels, types, relationships, and validation rules
-                for add or edit actions.
-              </p>
-            </div>
-
-            <div className="form-actions">
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => setNotice('No changes to discard.')}
-              >
-                Cancel
-              </button>
-              <button
-                className="button button-primary"
-                type="submit"
-                disabled
-              >
-                Save record changes
-              </button>
-            </div>
-          </form>
-        )}
-
-        {tab !== 'Form' && (
-          <div className="tab-empty">
-            <strong>{tabContent[tab].title}</strong>
-            <p>{tabContent[tab].description}</p>
-          </div>
-        )}
-
-        {notice && (
-          <div className="form-message" role="status">
-            {notice}
-          </div>
-        )}
-      </section>
-    </>
+          <button className="button button-primary" disabled={busy}>Save record changes</button>
+        </form>
+      </>}
+      {message && <div className="form-message" role="status">{message}</div>}
+    </section>
   )
 }

@@ -9,3 +9,132 @@ The assistant must connect with a read-only role. Business form writes use a sep
 ## Local application database
 
 Start the local instance with `docker compose up -d postgres`. Development credentials are for local use only. Configure any real dataset connection separately through protected server-side environment or deployment settings; never add production connection strings to the repository.
+
+## Browse adapter for Member A
+
+The Express adapter uses a separately configured PostgreSQL role that can select from an approved browse view. This small JSON contract is for the browsing and CSV endpoints. The approved semantic mapping remains the source of business meaning, joins and metric definitions. Member B should create the view and provide the reviewed values below when the dataset is ready.
+
+Example configuration shape for a disposable test fixture:
+
+```json
+{
+  "datasetId": "fixture",
+  "version": "1",
+  "label": "Retail test fixture",
+  "schema": "reviewed_projection",
+  "view": "browse_v1",
+  "key": "stable_line_id",
+  "columns": {
+    "invoice": "invoice_code",
+    "product": "product_name",
+    "country": "market"
+  }
+}
+```
+
+- Set `RETAIL_READ_DATABASE_URL` and `RETAIL_BROWSE_CONFIG` in server settings. The latter points to the reviewed JSON file. Leave them unset until the view is approved.
+- The view must expose only permitted records and must provide a unique, non-null, consistently sortable row key. The technical team validates those properties as part of approving the view. The API validates view existence, projected columns, and its own role's view privileges at startup.
+- The required fields are `invoice` and `product`. The optional fields are `date`, `units`, `gross`, `country`, and `status`. Provide a field only when the mapping defines it. For example, `gross` must already reflect the approved gross line amount rule. Fields are rendered as text, with nulls displayed as unavailable.
+- Keep the read role separate from the app account role and later form-write role. Grant only what browsing needs. The API uses read-only transactions and a statement timeout. Deployments choose the actual dataset and mapped view. Change the configuration version whenever its meaning changes.
+- This adapter is part of the immutable runtime snapshot. Full semantic mapping approval and assistant context invalidation remain integration work under MAP-01 through MAP-06.
+
+
+## Approved retail write forms
+
+Set `RETAIL_WRITE_DATABASE_URL` to a dedicated writer and `RETAIL_FORMS_CONFIG` to an approved JSON file. Its `datasetId` and `version` must match the active browse configuration. Install [retail-form-audit.sql](retail-form-audit.sql) as the retail database owner so writes and their audit events share a single transaction.
+
+Example configuration for a disposable test schema:
+
+```json
+{
+  "datasetId": "fixture",
+  "version": "1",
+  "forms": [{
+    "id": "product_details",
+    "label": "Product details",
+    "schema": "operations",
+    "table": "products",
+    "key": "product_id",
+    "versionColumn": "revision",
+    "fields": [
+      {"column": "description", "label": "Description", "type": "text", "required": true, "maxLength": 120},
+      {"column": "category_id", "label": "Category", "type": "reference", "required": true,
+       "lookup": {"schema": "reviewed_projection", "view": "category_options", "key": "id", "label": "name"}}
+    ]
+  }]
+}
+```
+
+- Each configured table needs an immutable primary key generated on insert and a non-null integer revision with a default. Any other authorized writer must advance that revision on every edit. Grant the app writer column-level `SELECT` on the key, revision and displayed fields, column-level `INSERT` on editable fields, and column-level `UPDATE` on editable fields and revision.
+- Keep historical invoice and sales values and sensitive fields outside the reviewed field list and outside the writer's column grants. Grant `SELECT` on approved lookup views and `INSERT` and `SELECT` on the dedicated audit table. Keep table ownership, broad write grants and delete permissions with separate operational accounts.
+- Supported fields are `text` with a maximum length, `integer` (32-bit), `choice` with a finite strings list, and `reference` with an approved lookup view. Reference options require stable IDs and understandable labels and are limited to 200. Enforce foreign keys and business constraints in the database as well.
+- Audit rows contain only configured permitted values. The audit page shows retail-form and account events in separate views. Include the retail audit table in the retail backup and restore plan.
+
+## Approved analytics projection
+
+Set `RETAIL_ANALYTICS_CONFIG` to a reviewed JSON file and keep its dataset ID and version aligned with the browse configuration. The same dedicated read role needs SELECT on the analytics view. Its definition should implement the approved mapping’s joins, eligibility, money conversion, country definition and business date. Member C should consume the same approved metric contract through the service boundary agreed with B and A.
+
+```json
+{
+  "datasetId": "fixture",
+  "version": "1",
+  "currency": "SAR",
+  "schema": "reviewed_projection",
+  "view": "analytics_v1",
+  "productRanking": "gross",
+  "columns": {
+    "gross": "eligible_gross_amount",
+    "saleId": "eligible_invoice_id",
+    "returns": "positive_return_amount",
+    "returnId": "eligible_return_id",
+    "date": "business_date",
+    "country": "market",
+    "product": "product_label",
+    "saleUnits": "eligible_sale_units"
+  }
+}
+```
+
+- The mandatory fields are `gross` and `saleId`. The view must emit a nonnegative gross amount, with zero on return-only rows. Sale IDs must identify distinct eligible sales invoices and be null on other rows. The view’s grain must avoid duplicating eligible amounts when joining tables.
+- If returns are mapped, supply the nonnegative return magnitude per fact and zero for eligible facts without returns. Null amounts cause dependent totals to appear unavailable. Leaving out the field disables returns and net sales. The optional return ID identifies a distinct eligible return transaction and is null on other rows.
+- Supply a business-date column with the approved business timezone already applied. Date filters are inclusive. Product and country use case-insensitive exact matching against approved labels. Define unambiguous, stable grouping labels. Omit unsupported dimensions.
+- Choose `gross` or `saleUnits` as the approved product ranking, or omit ranking to leave the chart unavailable. The configured ranking applies to eligible sales rows. Country charts show gross sales. The UI and report disclose the bounds for monthly and country series.
+- The PDF is a textual summary of the dashboard results and series. To export labels outside printable ASCII, configure `RETAIL_PDF_FONT` with a server-side path to a TrueType or OpenType font that covers the dataset’s scripts and verify the result. Use a reviewed, locally installed font.
+
+## Runtime activation for the Express API
+
+For a single API process, set `RETAIL_ACTIVATION_FILE` to a command JSON path in a directory writable only by technical operators. Keep the associated profile and mapping files in protected versioned storage. The API checks the command every three seconds. Publish complete files through a temporary file and atomic rename so the API never sees a partial command.
+
+A profile references the files validated by the existing browse, forms and analytics modules:
+
+```json
+{
+  "datasetId": "fixture",
+  "version": "2",
+  "readUrlEnv": "RETAIL_READ_DATABASE_URL_SECOND",
+  "writeUrlEnv": "RETAIL_WRITE_DATABASE_URL_SECOND",
+  "browsePath": "browse-v2.json",
+  "formsPath": "forms-v2.json",
+  "analyticsPath": "analytics-v2.json"
+}
+```
+
+Connection strings are environment values. Use an existing `RETAIL_READ_DATABASE_URL` or a variable with that prefix plus an uppercase suffix, and the corresponding write prefix for forms. Paths inside the profile are relative to the profile file. Omit an optional module path if the approved dataset does not support that feature.
+
+To request activation, publish `{"requestId":"switch-002","action":"activate","profile":"profiles/retail-v2.json"}`. The profile path is relative to the command file. Confirm the request ID, dataset and version in the API log, then confirm the new identity in retail views. If validation fails, the previous configuration stays active. Fix the problem and publish a new command ID. Each approved dataset/version pair should identify immutable configuration files.
+
+To roll back within the running API process, publish `{"requestId":"undo-002","action":"rollback"}`. The previous profile is revalidated before it replaces the current profile. The operator retains both versions on disk. After a restart, use an explicit activate command for the reviewed target profile. The previous-profile pointer and used-version registry are process-local. Reconcile the command file with the desired startup profile before restarting. Multi-instance coordination and assistant context integration still need an agreed deployment/service contract.
+
+## Application backup and restore
+
+After setting up the account schema, run `docker compose --profile backups up -d backup` to start the optional application backup worker. It creates a custom-format archive at startup and schedules the next run 24 hours from the start of each successful attempt. An unsuccessful backup is retried after one minute. Completed archives are written to the dedicated `querypilot-app-backups` volume. Cleanup runs after a successful scheduled backup and deletes archives at least seven days old.
+
+Before major application database changes, run `docker compose --profile backups run --rm backup once` and record the printed filename. Use `docker compose logs backup` to review worker output. The archive contains the `app` schema and durable application records, including accounts and business audit events. Sessions and one-time password recovery data are excluded so restores require a fresh sign-in. Environment and approved mapping files are managed separately. Retail databases and their audit records need a separate backup plan.
+
+To verify a particular archive locally, run:
+
+```sh
+docker compose --profile backups run --rm --entrypoint /bin/sh backup /ops/verify-app-restore.sh app-REPLACE-WITH-ARCHIVE.dump
+```
+
+The verifier creates its own temporary database on the local PostgreSQL instance, restores the archive in one transaction, checks that an administrator survived and temporary authentication data is absent, and reports account and audit-event counts. It removes its test database after the check. Restore into an isolated environment for release rehearsals and compare restored records with expected evidence before approving a cutover. The Compose job assumes a development database owner. Configure dedicated backup and restore operators, restricted off-host storage, and deployment monitoring before using this workflow with production data. Retain reviewed settings and mapping versions in protected storage alongside the documented recovery plan.

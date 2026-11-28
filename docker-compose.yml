@@ -4,9 +4,9 @@ services:
     environment:
       POSTGRES_DB: querypilot
       POSTGRES_USER: querypilot
-      POSTGRES_PASSWORD: local-dev-only
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - querypilot-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -15,5 +15,25 @@ services:
       timeout: 3s
       retries: 10
 
+  backup:
+    image: postgres:16-alpine
+    profiles: ["backups"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: querypilot
+      PGUSER: querypilot
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGCONNECT_TIMEOUT: 10
+    entrypoint: ["/bin/sh", "/ops/backup-app.sh"]
+    command: ["schedule"]
+    volumes:
+      - querypilot-app-backups:/backups
+      - ./database:/ops:ro
+
 volumes:
   querypilot-postgres:
+  querypilot-app-backups:
