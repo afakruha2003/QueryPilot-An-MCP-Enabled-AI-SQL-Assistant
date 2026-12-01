@@ -131,6 +131,29 @@ async function queryDashboard(dashboard, query) {
   }
 }
 
+async function queryFilterOptions(dashboard, query) {
+  if (!dashboard) throw new ApiError(503, 'DASHBOARD_UNAVAILABLE', 'No approved analytics mapping is available.')
+  const field = query.field
+  const column = field === 'country' ? dashboard.fields.country :
+    field === 'product' ? dashboard.fields.product : null
+  if (!column) throw new ApiError(400, 'INVALID_DASHBOARD_FILTER', 'Choose an available country or product filter.')
+  if ((query.dataset !== undefined && query.dataset !== dashboard.dataset.id) ||
+      (query.version !== undefined && query.version !== dashboard.dataset.version)) {
+    throw new ApiError(409, 'RETAIL_CONFIGURATION_CHANGED', 'The retail dataset changed. Refresh the dashboard.')
+  }
+  const search = query.search ?? ''
+  if (typeof search !== 'string' || search.length > 120 || search.includes('\0')) {
+    throw new ApiError(400, 'INVALID_DASHBOARD_FILTER', 'Check the filter search text.')
+  }
+  const { rows } = await dashboard.retailPool.query(
+    'SELECT DISTINCT ' + column + '::text AS value FROM ' + dashboard.analyticsRelation +
+    ' WHERE ' + column + ' IS NOT NULL AND btrim(' + column + '::text) <> \'\'' +
+    ' AND ($1 = \'\' OR strpos(lower(' + column + '::text), lower($1)) > 0)' +
+    ' ORDER BY value LIMIT 51', [search.trim()],
+  )
+  return { options: rows.slice(0, 50).map(({ value }) => value), hasMore: rows.length > 50 }
+}
+
 async function reportPdf(result) {
   const labels = [result.dataset.label, ...Object.values(result.filters),
     ...(result.countries ?? []).map(({ label }) => label), ...(result.products ?? []).map(({ label }) => label)]
@@ -177,6 +200,9 @@ async function reportPdf(result) {
 
 export async function registerDashboard(app, { retail, route, requireSession, profile }) {
   const dashboard = await loadDashboard(retail, profile)
+  app.get('/api/retail/dashboard/options', requireSession, route(async (req, res) => {
+    res.json(await queryFilterOptions(dashboard, req.query))
+  }))
   app.get('/api/retail/dashboard', requireSession, route(async (req, res) => {
     res.json(await queryDashboard(dashboard, req.query))
   }))

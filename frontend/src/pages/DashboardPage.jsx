@@ -52,6 +52,59 @@ function Trend({ rows, format }) {
   </>
 }
 
+function FilterSelect({ field, label, value, onChange, disabled, dataset }) {
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [options, setOptions] = useState([])
+  const [hasMore, setHasMore] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    const query = new URLSearchParams({ field, search, dataset: dataset.id, version: dataset.version })
+    api('/retail/dashboard/options?' + query, { signal: controller.signal })
+      .then((result) => {
+        setOptions(result.options)
+        setHasMore(result.hasMore)
+      })
+      .catch((requestError) => {
+        if (!controller.signal.aborted) setError(requestError.message)
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [dataset, field, open, search])
+
+  return <div className="dashboard-filter-field dashboard-filter-select">
+    <button className="dashboard-filter-select-trigger" type="button" aria-label={label}
+      aria-expanded={open} disabled={disabled} onClick={() => { setOpen(!open); setSearch('') }}>
+      <span className={value ? '' : 'dashboard-filter-select-placeholder'}>{value || label}</span>
+      <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" /></svg>
+    </button>
+    {open && <div className="dashboard-filter-menu">
+      <input className="dashboard-filter-search" type="search" autoFocus
+        aria-label={'Search ' + label.toLowerCase()} placeholder={'Search ' + label.toLowerCase() + '…'}
+        value={search} onChange={(event) => setSearch(event.target.value)} />
+      <div className="dashboard-filter-options" role="listbox" aria-label={label}>
+        <button type="button" role="option" aria-selected={!value}
+          className={!value ? 'selected' : ''} onClick={() => { onChange(''); setOpen(false) }}>
+          {label === 'Country' ? 'All countries' : 'All products'}
+        </button>
+        {options.map((option) => <button type="button" role="option" aria-selected={value === option}
+          className={value === option ? 'selected' : ''} key={option}
+          onClick={() => { onChange(option); setOpen(false) }}>{option}</button>)}
+        {loading && <p role="status">Loading options…</p>}
+        {!loading && !error && options.length === 0 && <p>No matches found.</p>}
+        {hasMore && <p>Type to narrow the list.</p>}
+        {error && <p role="status">{error}</p>}
+      </div>
+    </div>}
+  </div>
+}
+
 export default function DashboardPage({ user }) {
   const [draft, setDraft] = useState(empty)
   const [applied, setApplied] = useState(empty)
@@ -100,23 +153,31 @@ export default function DashboardPage({ user }) {
 
   const format = (value, money = true) => value == null ? 'Unavailable' :
     new Intl.NumberFormat(undefined, money ? { style: 'currency', currency: data.currency } : {}).format(value)
-  const filterField = (name, label, type, supported) => <label>
-    {label}
-    <input name={name} type={type} value={draft[name]} maxLength={120} disabled={!supported || loading}
-      onChange={(event) => setDraft({ ...draft, [name]: event.target.value })} />
-    {data && !supported && <small>Unavailable in this mapping</small>}
+  const dateField = (name, label, supported) => <label
+    className="dashboard-filter-field dashboard-date-field" data-disabled={!supported || loading}>
+    <span className="dashboard-date-label">{label}</span>
+    <span className="dashboard-date-input-wrap">
+      <input name={name} aria-label={label} lang="en-GB" data-empty={!draft[name]} type="date" value={draft[name]}
+        disabled={!supported || loading}
+        onChange={(event) => setDraft({ ...draft, [name]: event.target.value })} />
+      {!draft[name] && <span className="dashboard-date-placeholder" aria-hidden="true">DD MM YYYY</span>}
+    </span>
   </label>
 
   return <>
     <form className="filter-bar dashboard-filter-form" onSubmit={(event) => { event.preventDefault(); setApplied(draft) }}>
-      {filterField('from', 'From', 'date', data?.capabilities.date)}
-      {filterField('to', 'To', 'date', data?.capabilities.date)}
-      {filterField('country', 'Country', 'text', data?.capabilities.country)}
-      {filterField('product', 'Product', 'text', data?.capabilities.product)}
+      {dateField('from', 'From', data?.capabilities.date)}
+      {dateField('to', 'To', data?.capabilities.date)}
+      <FilterSelect field="country" label="Country" value={draft.country} dataset={data?.dataset}
+        disabled={!data?.capabilities.country || loading}
+        onChange={(country) => setDraft({ ...draft, country })} />
+      <FilterSelect field="product" label="Product" value={draft.product} dataset={data?.dataset}
+        disabled={!data?.capabilities.product || loading}
+        onChange={(product) => setDraft({ ...draft, product })} />
       <button className="button button-secondary" disabled={!data || loading}>Apply filters</button>
       <button className="text-button" type="button" disabled={loading}
         onClick={() => { setApplied(empty); setDraft(empty) }}>Reset filters</button>
-      <button className="button button-primary" type="button" onClick={downloadReport}
+      <button className="button button-primary dashboard-export-button" type="button" onClick={downloadReport}
         disabled={!data || Boolean(error) || loading || exporting}>Export Report (PDF)</button>
     </form>
     <div className="section-heading">
