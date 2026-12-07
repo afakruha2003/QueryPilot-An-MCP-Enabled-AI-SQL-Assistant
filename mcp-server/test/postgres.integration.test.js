@@ -24,6 +24,7 @@ test('live loopback PostgreSQL activates development rules without claiming form
       ...getDefaultEnvironment(),
       MCP_DATABASE_URL: databaseUrl,
       MCP_MAPPING_PATH: candidateMappingPath,
+      RETAIL_ACTIVATION_FILE: '',
       MCP_MAX_PAGE_SIZE: '50',
       MCP_MAX_RESULT_ROWS: '100',
       MCP_QUERY_TIMEOUT_MS: '3000',
@@ -31,6 +32,15 @@ test('live loopback PostgreSQL activates development rules without claiming form
     stderr: 'pipe',
   })
   await client.connect(transport)
+  const read = async (sql) => {
+    const result = await client.callTool({
+      name: 'execute_read_only_query',
+      arguments: { sql },
+    })
+    assert.notEqual(result.isError, true, result.content?.[0]?.text)
+    assert.equal(result.structuredContent.mappingVersion, '1.1.0-rule-candidate')
+    return result.structuredContent.rows[0]
+  }
   try {
     const semantic = await client.callTool({ name: 'get_semantic_mapping', arguments: {} })
     assert.equal(semantic.structuredContent.mappingVersion, '1.1.0-rule-candidate')
@@ -43,18 +53,16 @@ test('live loopback PostgreSQL activates development rules without claiming form
     })
     assert.notEqual(query.isError, true)
     assert.equal(query.structuredContent.mappingVersion, '1.1.0-rule-candidate')
-    const metrics = await client.callTool({
-      name: 'execute_read_only_query',
-      arguments: { sql: `SELECT (SELECT count(*)::text FROM retail_data.analytics_v1_1_0_dev WHERE sale_id IS NOT NULL) AS eligible_rows,
-        (SELECT sum(sale_units)::text FROM retail_data.analytics_v1_1_0_dev) AS units_sold,
-        (SELECT sum(gross)::text FROM retail_data.analytics_v1_1_0_dev) AS gross_sales,
-        (SELECT count(DISTINCT sale_id)::text FROM retail_data.analytics_v1_1_0_dev) AS total_orders` },
-    })
-    assert.notEqual(metrics.isError, true)
-    assert.deepEqual(metrics.structuredContent.rows[0], {
-      eligible_rows: '530104', units_sold: '5588376',
-      gross_sales: '10666684.5440', total_orders: '20002',
-    })
+    // Keep exact full-dataset checks while staying within the per-query timeout under test concurrency.
+    const eligibleRows = await read(`SELECT count(*)::text AS eligible_rows
+      FROM retail_data.analytics_v1_1_0_dev WHERE sale_id IS NOT NULL`)
+    const salesSums = await read(`SELECT sum(sale_units)::text AS units_sold,
+      sum(gross)::text AS gross_sales FROM retail_data.analytics_v1_1_0_dev`)
+    const totalOrders = await read(`SELECT count(DISTINCT sale_id)::text AS total_orders
+      FROM retail_data.analytics_v1_1_0_dev WHERE sale_id IS NOT NULL`)
+    assert.equal(eligibleRows.eligible_rows, '530104')
+    assert.deepEqual(salesSums, { units_sold: '5588376', gross_sales: '10666684.5440' })
+    assert.equal(totalOrders.total_orders, '20002')
     const quantityRanking = await client.callTool({
       name: 'execute_read_only_query',
       arguments: { sql: `SELECT product, sum(sale_units)::text AS paid_units
