@@ -1,0 +1,20 @@
+{
+  "datasetId": "online-retail-mcp-integration-test",
+  "version": "test-1",
+  "approvalStatus": "approved",
+  "queryableObjectsStatus": "approved",
+  "defaultSchema": "retail_data",
+  "discoverySchemas": ["retail_data"],
+  "approvedObjects": [
+    {
+      "schema": "retail_data",
+      "name": "mcp_invoice_lines_v1",
+      "description": "Customer-free projection used only by the local MCP integration test.",
+      "columns": ["line_id", "invoice_no", "invoice_date", "stock_code", "product_description", "quantity", "unit_price", "country"]
+    }
+  ],
+  "entities": [],
+  "relationships": [],
+  "businessMetrics": [],
+  "notes": ["Test mapping only; the operational mapping remains draft pending business review."]
+}
