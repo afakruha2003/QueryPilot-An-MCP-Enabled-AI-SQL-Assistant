@@ -1,6 +1,16 @@
 import { readFile } from 'node:fs/promises'
 
 const identifierPattern = /^[a-z_][a-z0-9_]{0,62}$/
+const entityFieldPattern = /^([a-z_][a-z0-9_]{0,62})\.([a-z_][a-z0-9_]{0,62})\.([a-z_][a-z0-9_]{0,62})$/
+
+function isDeclaredEntityField(mapping, reference) {
+  const match = entityFieldPattern.exec(reference || '')
+  if (!match) return false
+  const [, schema, table, column] = match
+  return mapping.entities.some(({ name, source, fields, identifierField }) =>
+    name === 'product' && source === `${schema}.${table}` &&
+    fields.includes(column) && column === (identifierField || fields[0]))
+}
 
 export function validateMapping(mapping) {
   if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) {
@@ -52,7 +62,9 @@ export function validateMapping(mapping) {
   for (const entity of mapping.entities) {
     if (!entity || typeof entity.name !== 'string' || typeof entity.source !== 'string' ||
         typeof entity.grain !== 'string' || !Array.isArray(entity.fields) ||
-        entity.fields.some((field) => typeof field !== 'string')) {
+        entity.fields.some((field) => typeof field !== 'string') ||
+        (entity.identifierField !== undefined &&
+          (typeof entity.identifierField !== 'string' || !entity.fields.includes(entity.identifierField)))) {
       throw new Error('An entity definition is invalid.')
     }
   }
@@ -101,7 +113,7 @@ export function validateMapping(mapping) {
         !['gross_sales', 'paid_sales_units'].includes(ranking.metric) ||
         (ranking.name === 'gross_sales' && ranking.metric !== 'gross_sales') ||
         (ranking.name === 'paid_quantity' && ranking.metric !== 'paid_sales_units') ||
-        ranking.groupBy !== 'retail_data.products.stock_code' ||
+        !isDeclaredEntityField(mapping, ranking.groupBy) ||
         !['pending-business-approval', 'development-approved', 'approved'].includes(ranking.status) ||
         typeof ranking.definition !== 'string') ||
        new Set(mapping.productRankings.map((ranking) => ranking.name)).size !== mapping.productRankings.length)) {
