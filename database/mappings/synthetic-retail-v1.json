@@ -1,0 +1,65 @@
+{
+  "datasetId": "synthetic-retail-demo",
+  "version": "synthetic-retail-v1-dev",
+  "approvalStatus": "development-approved",
+  "queryableObjectsStatus": "approved",
+  "defaultSchema": "shop_demo",
+  "discoverySchemas": ["shop_demo"],
+  "decisionState": { "developmentRules": "approved", "formalStakeholderApproval": "pending" },
+  "businessConcepts": [
+    { "name": "product_identifier", "requirement": "required", "source": "shop_demo.product_catalog.sku_code", "definition": "SKU is the stable product identity for filters and rankings." },
+    { "name": "sale_order", "requirement": "required", "source": "shop_demo.sales_order.order_key", "definition": "A distinct order_key identifies a sale order; only payment_state=paid is eligible for sales metrics." },
+    { "name": "sale_line", "requirement": "required", "source": "shop_demo.sales_line", "definition": "A paid sales line contributes units multiplied by unit_amount to gross sales." },
+    { "name": "order_date", "requirement": "required", "source": "shop_demo.sales_order.placed_at", "definition": "UTC calendar date derived from the timestamptz order timestamp." },
+    { "name": "country", "requirement": "required", "source": "shop_demo.market.country_name", "definition": "Country explicitly associated with an order market; it is not a customer residency claim." },
+    { "name": "financial_reversal", "requirement": "optional", "source": "shop_demo.credit_note", "definition": "Only posted credit note lines contribute to the reversal magnitude and transaction count. This is a financial credit, not proof of physical return or completed cash refund." },
+    { "name": "discount", "requirement": "unavailable", "source": null, "definition": "No discount concept is present in this synthetic schema." },
+    { "name": "tax", "requirement": "unavailable", "source": null, "definition": "No tax concept is present in this synthetic schema." },
+    { "name": "customer_identity", "requirement": "unavailable", "source": null, "definition": "No customer identity is included in this privacy-minimized synthetic dataset." },
+    { "name": "currency", "requirement": "required", "source": "shop_demo.sales_order.currency_code", "definition": "All fixture order and credit records are constrained to CAD." }
+  ],
+  "currency": { "code": "CAD", "source": "Explicit CHECK-constrained currency_code on orders and credit notes in synthetic fixture", "formalStakeholderApproval": "pending" },
+  "timestampSemantics": { "sourceColumn": "shop_demo.sales_order.placed_at", "meaning": "Order timestamp with UTC offset; analytics date is its UTC calendar date.", "dataType": "timestamp with time zone", "timeZone": "UTC", "timezoneConversionApplied": true, "formalStakeholderApproval": "pending" },
+  "approvedObjects": [
+    { "schema": "shop_demo", "name": "sales_analytics_v1", "description": "Synthetic CAD sales and posted financial credit facts.", "columns": ["line_id", "gross", "sale_id", "returns", "return_id", "date", "country", "product", "sale_units", "product_identifier", "merchandise_ranking_eligible", "merchandise_units"] },
+    { "schema": "shop_demo", "name": "product_directory_v1", "description": "Synthetic product labels and merchandise eligibility.", "columns": ["product_identifier", "display_label", "classification", "merchandise_ranking_eligible"] }
+  ],
+  "relationships": [
+    { "from": "shop_demo.sales_line.order_key", "to": "shop_demo.sales_order.order_key", "cardinality": "many-to-one", "enforcedBy": "foreign key", "exposeToAssistant": true },
+    { "from": "shop_demo.sales_line.product_id", "to": "shop_demo.product_catalog.product_id", "cardinality": "many-to-one", "enforcedBy": "foreign key", "exposeToAssistant": true },
+    { "from": "shop_demo.sales_order.market_code", "to": "shop_demo.market.market_code", "cardinality": "many-to-one", "enforcedBy": "foreign key", "exposeToAssistant": true },
+    { "from": "shop_demo.credit_note_line.credit_key", "to": "shop_demo.credit_note.credit_key", "cardinality": "many-to-one", "enforcedBy": "foreign key", "exposeToAssistant": true }
+  ],
+  "entities": [
+    { "name": "order", "source": "shop_demo.sales_order", "grain": "one row per order_key", "fields": ["order_key", "placed_at", "market_code", "payment_state", "currency_code"] },
+    { "name": "sale_line", "source": "shop_demo.sales_line", "grain": "one row per line_key", "fields": ["line_key", "order_key", "product_id", "units", "unit_amount"] },
+    { "name": "product", "source": "shop_demo.product_catalog", "grain": "one row per product_id", "fields": ["product_id", "sku_code", "display_name", "product_type"], "identifierField": "sku_code" },
+    { "name": "credit", "source": "shop_demo.credit_note", "grain": "one row per credit_key", "fields": ["credit_key", "original_order_key", "issued_at", "posting_state"] }
+  ],
+  "businessMetrics": [
+    { "name": "gross_sales", "status": "development-approved", "definition": "Sum of units × unit_amount on paid sales lines, including service fees." },
+    { "name": "paid_sales_units", "status": "development-approved", "definition": "Sum of units for paid sales lines, including service units." },
+    { "name": "total_orders", "status": "development-approved", "definition": "Distinct paid order_key values represented by sale lines." },
+    { "name": "average_order_value", "status": "development-approved", "definition": "Paid gross sales divided by distinct paid orders; display rounding is two decimals." },
+    { "name": "returns", "status": "development-approved", "definition": "Sum of units_credited × unit_amount for posted credit note lines; represents financial credits only." },
+    { "name": "return_transactions", "status": "development-approved", "definition": "Distinct posted credit_key values with at least one credit line." },
+    { "name": "net_sales", "status": "development-approved", "definition": "Paid gross sales less posted financial credit magnitudes." },
+    { "name": "discount", "status": "unavailable", "definition": null },
+    { "name": "tax", "status": "unavailable", "definition": null }
+  ],
+  "supportedFilters": [
+    { "name": "date", "status": "supported", "sourceColumn": "date", "semantics": "Inclusive UTC calendar date range over order and posted credit dates." },
+    { "name": "country", "status": "supported", "sourceColumn": "country", "semantics": "Exact country name from the order's market, case-insensitive matching may be applied by the query." },
+    { "name": "product", "status": "supported", "sourceColumn": "product_identifier", "semantics": "Exact stable SKU identifier; descriptions are labels, not identifiers." }
+  ],
+  "productRankings": [
+    { "name": "gross_sales", "metric": "gross_sales", "groupBy": "shop_demo.product_catalog.sku_code", "status": "development-approved", "definition": "Rank merchandise products by gross paid line revenue; service fees remain in total gross sales but are excluded from product ranking." },
+    { "name": "paid_quantity", "metric": "paid_sales_units", "groupBy": "shop_demo.product_catalog.sku_code", "status": "development-approved", "definition": "Rank merchandise products by paid units; service units are excluded from product ranking." }
+  ],
+  "notes": [
+    "Deterministic synthetic fixture; not a real retailer dataset.",
+    "MCP can select only the two approved views. Base tables are not granted to the MCP role.",
+    "Formal stakeholder approval remains pending; development approval is local test authorization only.",
+    "There are no customer identifiers, discounts, or taxes."
+  ]
+}
