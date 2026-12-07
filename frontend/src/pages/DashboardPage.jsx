@@ -10,15 +10,19 @@ const metrics = [
   ['averageOrderValue', 'Average order value', 'Gross sales divided by total orders'],
 ]
 const empty = { from: '', to: '', country: '', product: '' }
+const productRankingLabels = { gross_sales: 'Revenue', paid_quantity: 'Quantity' }
 
-function Bars({ rows, format }) {
+function Bars({ rows, format, labelFor = (row) => row.label }) {
   if (!rows?.length) return <p className="empty-row">{rows ? 'No matching results.' : 'Unavailable for this mapping.'}</p>
   const maximum = Math.max(1, ...rows.map(({ value }) => Math.abs(Number(value))))
   return <ul className="dashboard-bars">
-    {rows.map(({ label, value }) => <li key={label}>
-      <span>{label}</span><strong>{format(value)}</strong>
-      {value != null && <progress value={Math.abs(Number(value))} max={maximum} aria-label={label} />}
-    </li>)}
+    {rows.map((row) => {
+      const label = labelFor(row)
+      return <li key={row.productId ?? row.label}>
+        <span>{label}</span><strong>{format(row.value)}</strong>
+        {row.value != null && <progress value={Math.abs(Number(row.value))} max={maximum} aria-label={label} />}
+      </li>
+    })}
   </ul>
 }
 
@@ -68,7 +72,7 @@ function FilterSelect({ field, label, value, onChange, disabled, dataset }) {
     const query = new URLSearchParams({ field, search, dataset: dataset.id, version: dataset.version })
     api('/retail/dashboard/options?' + query, { signal: controller.signal })
       .then((result) => {
-        setOptions(result.options)
+        setOptions(result.labeledOptions || result.options.map((option) => ({ value: option, label: option })))
         setHasMore(result.hasMore)
       })
       .catch((requestError) => {
@@ -81,7 +85,9 @@ function FilterSelect({ field, label, value, onChange, disabled, dataset }) {
   return <div className="dashboard-filter-field dashboard-filter-select">
     <button className="dashboard-filter-select-trigger" type="button" aria-label={label}
       aria-expanded={open} disabled={disabled} onClick={() => { setOpen(!open); setSearch('') }}>
-      <span className={value ? '' : 'dashboard-filter-select-placeholder'}>{value || label}</span>
+      <span className={value ? '' : 'dashboard-filter-select-placeholder'}>
+        {value ? options.find((option) => option.value === value)?.label || value : label}
+      </span>
       <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" /></svg>
     </button>
     {open && <div className="dashboard-filter-menu">
@@ -93,9 +99,9 @@ function FilterSelect({ field, label, value, onChange, disabled, dataset }) {
           className={!value ? 'selected' : ''} onClick={() => { onChange(''); setOpen(false) }}>
           {label === 'Country' ? 'All countries' : 'All products'}
         </button>
-        {options.map((option) => <button type="button" role="option" aria-selected={value === option}
-          className={value === option ? 'selected' : ''} key={option}
-          onClick={() => { onChange(option); setOpen(false) }}>{option}</button>)}
+        {options.map((option) => <button type="button" role="option" aria-selected={value === option.value}
+          className={value === option.value ? 'selected' : ''} key={option.value}
+          onClick={() => { onChange(option.value); setOpen(false) }}>{option.label}</button>)}
         {loading && <p role="status">Loading options…</p>}
         {!loading && !error && options.length === 0 && <p>No matches found.</p>}
         {hasMore && <p>Type to narrow the list.</p>}
@@ -113,7 +119,8 @@ export default function DashboardPage({ user }) {
   const [loading, setLoading] = useState(Boolean(user))
   const [exporting, setExporting] = useState(false)
   const [exportMessage, setExportMessage] = useState('')
-  const query = new URLSearchParams(applied).toString()
+  const [productRankingChoice, setProductRankingChoice] = useState('')
+  const query = new URLSearchParams({ ...applied, ...(productRankingChoice ? { ranking: productRankingChoice } : {}) }).toString()
 
   useEffect(() => {
     if (!user) return
@@ -136,6 +143,7 @@ export default function DashboardPage({ user }) {
     setExportMessage('')
     try {
       const params = new URLSearchParams({ ...data.filters, dataset: data.dataset.id, version: data.dataset.version })
+      if (data.productRankingId) params.set('ranking', data.productRankingId)
       const report = await api('/retail/dashboard.pdf?' + params, { format: 'blob' })
       const url = URL.createObjectURL(report)
       const link = document.createElement('a')
@@ -216,8 +224,21 @@ export default function DashboardPage({ user }) {
       </section>
       <article className="panel products-panel dashboard-chart-panel">
         <h3>Top-selling products</h3>
-        <p className="muted">{data?.productRanking === 'saleUnits' ? 'Ranked by sale units' : 'Ranked by gross sales when configured'}</p>
-        <Bars rows={data?.products} format={(value) => format(value, data?.productRanking === 'gross')} />
+        <div className="dashboard-product-ranking-control">
+          <p className="muted">{data?.productRanking === 'saleUnits' ? 'Ranked by eligible paid quantity' : 'Ranked by gross sales'}</p>
+          {data?.productRankings?.length > 1 && <label>
+            Rank by{' '}
+            <select aria-label="Product ranking" className="button button-secondary"
+              value={productRankingChoice || data.productRankingId}
+              onChange={(event) => setProductRankingChoice(event.target.value)}>
+              {data.productRankings.map((ranking) => <option value={ranking} key={ranking}>
+                {productRankingLabels[ranking] || ranking}
+              </option>)}
+            </select>
+          </label>}
+        </div>
+        <Bars rows={data?.products} labelFor={(row) => row.displayLabel || row.label}
+          format={(value) => format(value, data?.productRanking === 'gross')} />
       </article>
     </>}
   </>
