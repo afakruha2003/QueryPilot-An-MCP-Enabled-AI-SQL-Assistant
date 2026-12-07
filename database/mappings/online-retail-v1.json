@@ -1,0 +1,40 @@
+{
+  "datasetId": "online-retail-demo",
+  "version": "1.0.0-draft",
+  "approvalStatus": "draft",
+  "queryableObjectsStatus": "approved",
+  "defaultSchema": "retail_data",
+  "discoverySchemas": ["retail_data"],
+  "approvedObjects": [
+    {
+      "schema": "retail_data",
+      "name": "mcp_invoice_lines_v1",
+      "description": "Approved customer-free raw line projection; business sales/return definitions remain pending.",
+      "columns": ["line_id", "invoice_no", "invoice_date", "stock_code", "product_description", "quantity", "unit_price", "country"]
+    }
+  ],
+  "entities": [
+    {"name": "invoice_line", "source": "retail_data.invoice_lines", "grain": "one preserved source workbook row", "fields": ["quantity", "unit_price", "source_row_number"]},
+    {"name": "invoice", "source": "retail_data.invoices", "grain": "one invoice number and source timestamp pair", "fields": ["invoice_no", "invoice_date", "country_id"]},
+    {"name": "product_description_variant", "source": "retail_data.products", "grain": "one stock code and description pair; descriptions are not assumed unique per stock code", "fields": ["stock_code", "description"]}
+  ],
+  "relationships": [
+    {"from": "retail_data.invoice_lines.invoice_id", "to": "retail_data.invoices.invoice_id", "cardinality": "many-to-one", "enforcedBy": "foreign key"},
+    {"from": "retail_data.invoice_lines.product_id", "to": "retail_data.products.product_id", "cardinality": "many-to-one", "enforcedBy": "foreign key"},
+    {"from": "retail_data.invoices.country_id", "to": "retail_data.countries.country_id", "cardinality": "many-to-one", "enforcedBy": "foreign key"},
+    {"from": "retail_data.invoices.customer_id", "to": "retail_data.customers.customer_id", "cardinality": "many-to-one optional", "enforcedBy": "foreign key", "exposeToAssistant": false}
+  ],
+  "businessMetrics": [
+    {"name": "gross_sales", "status": "pending-business-approval", "definition": null},
+    {"name": "returns", "status": "pending-business-approval", "definition": null},
+    {"name": "net_sales", "status": "pending-business-approval", "definition": null},
+    {"name": "total_orders", "status": "pending-business-approval", "definition": null},
+    {"name": "average_order_value", "status": "pending-business-approval", "definition": null}
+  ],
+  "notes": [
+    "Raw quantity, price, invoice, country, and product source values are preserved.",
+    "The workbook contains repeated invoice numbers with multiple timestamps and stock codes with multiple descriptions.",
+    "Customer identifiers exist in the protected source schema but are omitted from assistant-facing views.",
+    "Invoice cancellation, return, currency, discount, tax, and sales eligibility rules require explicit approval before metrics or joins are enabled."
+  ]
+}
