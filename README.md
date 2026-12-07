@@ -9,6 +9,8 @@ QueryPilot is a browser-based retail analytics website with a natural-language S
 - `database/` — local development database setup and approved retail semantic-mapping guidance.
 - `docs/` — the requirements specification, UI references, and technical documentation.
 
+Member B maintains the database/MCP boundary and a deterministic synthetic second retail schema for compatibility checks. Setup and verified MCP integration procedures are documented in [database setup](database/README.md) and the [MCP integration handoff](mcp-server/INTEGRATION_GUIDE.md). The synthetic data is test-only and is not a second production dataset.
+
 The AI assistant and MCP tools are server-side capabilities. Assistant database access must remain read-only for every role. Approved administrator forms use a separate, narrowly scoped write path.
 
 ## Requirements
