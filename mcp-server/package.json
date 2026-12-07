@@ -1,0 +1,21 @@
+{
+  "name": "@querypilot/database-mcp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "dotenv": "16.4.7",
+    "pg": "8.23.1",
+    "pgsql-ast-parser": "12.0.2",
+    "zod": "4.6.7"
+  }
+}
