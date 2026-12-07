@@ -111,6 +111,11 @@ test('PostgreSQL-backed MCP tools inspect schema, page rows, and enforce SQL rej
     assert.equal(described.structuredContent.table.columns.length, 8)
     assert.equal(described.structuredContent.table.columns.some((column) => column.name === 'customer_id'), false)
 
+    const relationships = await client.callTool({ name: 'get_relationships', arguments: {} })
+    assert.equal(relationships.structuredContent.datasetId, 'online-retail-mcp-integration-test')
+    assert.equal(relationships.structuredContent.mappingVersion, 'test-1')
+    assert.deepEqual(relationships.structuredContent.relationships, [])
+
     const count = await client.callTool({
       name: 'execute_read_only_query',
       arguments: { sql: 'SELECT count(*) AS row_count FROM retail_data.mcp_invoice_lines_v1' },
