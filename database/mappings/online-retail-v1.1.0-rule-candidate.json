@@ -1,0 +1,237 @@
+{
+  "datasetId": "online-retail-demo",
+  "version": "1.1.0-rule-candidate",
+  "approvalStatus": "development-approved",
+  "queryableObjectsStatus": "approved",
+  "defaultSchema": "retail_data",
+  "discoverySchemas": ["retail_data"],
+  "decisionState": {
+    "developmentRules": "approved",
+    "formalStakeholderApproval": "pending"
+  },
+  "businessConcepts": [
+    {
+      "name": "sale_invoice",
+      "requirement": "required",
+      "source": "retail_data.invoices.invoice_no, retail_data.invoices.invoice_date",
+      "definition": "Dataset-specific eligible order identity candidate is the InvoiceNo and source InvoiceDate pair. The existing relational invoice_id represents this pair under the unique constraint. This is not a universal retail identifier."
+    },
+    {
+      "name": "sale_line",
+      "requirement": "required",
+      "source": "retail_data.invoice_lines.quantity, retail_data.invoice_lines.unit_price",
+      "definition": "A paid sale line has Quantity > 0, UnitPrice > 0, and a non-C-prefixed InvoiceNo."
+    },
+    {
+      "name": "product_identifier",
+      "requirement": "required",
+      "source": "retail_data.products.stock_code",
+      "definition": "StockCode identifies the product for filtering and ranking; descriptions are not a stable identifier."
+    },
+    {
+      "name": "product_description",
+      "requirement": "optional",
+      "source": "retail_data.products.description",
+      "definition": "Description may be missing or vary for a StockCode. Preserve the source text; do not invent or merge product names."
+    },
+    {
+      "name": "customer_identifier",
+      "requirement": "optional",
+      "source": "retail_data.invoices.customer_id",
+      "definition": "Not required for the approved project metrics and excluded from assistant-facing views. Missing in 135080 source invoice-line rows."
+    },
+    {
+      "name": "country",
+      "requirement": "required",
+      "source": "retail_data.countries.country_name",
+      "definition": "Source Country means the customer's country of residence, not necessarily shipping destination. Present for every imported invoice in this dataset."
+    },
+    {
+      "name": "return_identification",
+      "requirement": "unavailable",
+      "source": null,
+      "definition": "The dataset has no reliable return indicator. C-prefixed invoices are cancellations; non-C negative-quantity lines are unclassified and have zero unit price."
+    },
+    {
+      "name": "discount",
+      "requirement": "unavailable",
+      "source": null,
+      "definition": "No discount field exists in the documented source columns or imported retail schema."
+    },
+    {
+      "name": "tax",
+      "requirement": "unavailable",
+      "source": null,
+      "definition": "No tax field exists in the documented source columns or imported retail schema."
+    }
+  ],
+  "currency": {
+    "code": "GBP",
+    "source": "UCI Online Retail dataset documentation identifies UnitPrice units as sterling.",
+    "formalStakeholderApproval": "pending"
+  },
+  "timestampSemantics": {
+    "sourceColumn": "retail_data.invoices.invoice_date",
+    "meaning": "Day and time when the source transaction was generated.",
+    "dataType": "timestamp without time zone",
+    "timeZone": "unspecified",
+    "timezoneConversionApplied": false,
+    "formalStakeholderApproval": "pending"
+  },
+  "approvedObjects": [
+    {
+      "schema": "retail_data",
+      "name": "mcp_invoice_lines_v1",
+      "description": "Customer-free raw line projection. Business rules are approved for local development only; formal stakeholder approval remains pending.",
+      "columns": ["line_id", "invoice_no", "invoice_date", "stock_code", "product_description", "quantity", "unit_price", "country"]
+    },
+    {
+      "schema": "retail_data",
+      "name": "analytics_v1_1_0_dev",
+      "description": "Generated local development metrics projection. Gross and paid units include only positive quantity, positive unit price, non-C invoice lines; sale_id is present only for eligible lines. Returns and return identifiers are intentionally absent.",
+      "columns": ["line_id", "gross", "sale_id", "date", "country", "product", "sale_units"]
+    }
+  ],
+  "entities": [
+    {
+      "name": "invoice_line",
+      "source": "retail_data.invoice_lines",
+      "grain": "one preserved source workbook row",
+      "fields": ["quantity", "unit_price", "source_row_number"]
+    },
+    {
+      "name": "invoice",
+      "source": "retail_data.invoices",
+      "grain": "one source InvoiceNo and InvoiceDate pair; dataset-specific candidate business identifier",
+      "fields": ["invoice_no", "invoice_date", "country_id"]
+    },
+    {
+      "name": "product",
+      "source": "retail_data.products",
+      "grain": "one StockCode and source description variant",
+      "fields": ["stock_code", "description"]
+    },
+    {
+      "name": "country",
+      "source": "retail_data.countries",
+      "grain": "one source Country label",
+      "fields": ["country_name"]
+    }
+  ],
+  "relationships": [
+    {"from": "retail_data.invoice_lines.invoice_id", "to": "retail_data.invoices.invoice_id", "cardinality": "many-to-one", "enforcedBy": "foreign key"},
+    {"from": "retail_data.invoice_lines.product_id", "to": "retail_data.products.product_id", "cardinality": "many-to-one", "enforcedBy": "foreign key"},
+    {"from": "retail_data.invoices.country_id", "to": "retail_data.countries.country_id", "cardinality": "many-to-one", "enforcedBy": "foreign key"},
+    {"from": "retail_data.invoices.customer_id", "to": "retail_data.customers.customer_id", "cardinality": "many-to-one optional", "enforcedBy": "foreign key", "exposeToAssistant": false}
+  ],
+  "businessMetrics": [
+    {
+      "name": "gross_sales",
+      "status": "development-approved",
+      "definition": "Development-rule candidate: SUM(Quantity * UnitPrice) where Quantity > 0, UnitPrice > 0, and InvoiceNo does not start with C case-insensitively. Exclude negative-price financial adjustments and C-coded cancellations."
+    },
+    {
+      "name": "paid_sales_units",
+      "status": "development-approved",
+      "definition": "Development-rule candidate: SUM(Quantity) over eligible paid sale lines where Quantity > 0, UnitPrice > 0, and InvoiceNo does not start with C case-insensitively. Do not subtract unclassified negative-quantity records."
+    },
+    {
+      "name": "returns",
+      "status": "unavailable",
+      "definition": "Unavailable: the current source does not reliably identify returns. Never substitute zero."
+    },
+    {
+      "name": "net_sales",
+      "status": "unavailable",
+      "definition": "Unavailable until reliable return information is available; SRS formula is Gross Sales minus Returns. Do not substitute zero returns."
+    },
+    {
+      "name": "total_orders",
+      "status": "development-approved",
+      "definition": "Development-rule candidate: count distinct eligible (InvoiceNo, InvoiceDate) pairs over paid sale lines, or the existing relational invoice_id that uniquely represents that pair. This dataset-specific assumption is not a universal order identifier."
+    },
+    {
+      "name": "return_transactions",
+      "status": "unavailable",
+      "definition": "Unavailable because return identification is not reliable. C-coded cancellations are not return transactions."
+    },
+    {
+      "name": "average_order_value",
+      "status": "development-approved",
+      "definition": "Development-rule candidate: Gross Sales divided by Total Orders. Return unavailable when Total Orders is zero."
+    }
+  ],
+  "productRankings": [
+    {
+      "name": "gross_sales",
+      "metric": "gross_sales",
+      "groupBy": "retail_data.products.stock_code",
+      "status": "development-approved",
+      "definition": "Rank StockCode groups by eligible paid Gross Sales in descending order."
+    },
+    {
+      "name": "paid_quantity",
+      "metric": "paid_sales_units",
+      "groupBy": "retail_data.products.stock_code",
+      "status": "pending-business-approval",
+      "definition": "Rank StockCode groups by eligible paid quantity in descending order; do not label this as net units."
+    }
+  ],
+  "supportedFilters": [
+    {
+      "name": "date",
+      "status": "supported",
+      "sourceColumn": "retail_data.invoices.invoice_date",
+      "semantics": "Inclusive source-calendar start and end dates; implement as >= start date and < day after end date using the timezone-naive source timestamp. Do not convert time zones."
+    },
+    {
+      "name": "country",
+      "status": "supported",
+      "sourceColumn": "retail_data.countries.country_name",
+      "semantics": "Exact source Country label, meaning the customer's country of residence; not necessarily shipping destination."
+    },
+    {
+      "name": "product",
+      "status": "supported",
+      "sourceColumn": "retail_data.products.stock_code",
+      "semantics": "Filter by StockCode; do not use possibly missing or conflicting descriptions as product identity."
+    }
+  ],
+  "dashboardAdapter": {
+    "schema": "retail_data",
+    "view": "analytics_v1_1_0_dev",
+    "source": {
+      "lineTable": "invoice_lines",
+      "invoiceTable": "invoices",
+      "productTable": "products",
+      "countryTable": "countries",
+      "linePrimaryKey": "source_row_number",
+      "invoiceKey": "invoice_id",
+      "productKey": "product_id",
+      "countryKey": "country_id",
+      "invoiceNumber": "invoice_no",
+      "invoiceTimestamp": "invoice_date",
+      "quantity": "quantity",
+      "unitPrice": "unit_price",
+      "productIdentifier": "stock_code",
+      "countryName": "country_name"
+    },
+    "eligibility": {
+      "quantityGreaterThan": 0,
+      "unitPriceGreaterThan": 0,
+      "excludeInvoicePrefixCaseInsensitive": "C"
+    },
+    "orderIdentity": "invoice_id",
+    "productRanking": "gross",
+    "currency": "GBP"
+  },
+  "notes": [
+    "Rules are approved for this development phase by the user; formal stakeholder approval required by SRS Section 12.3 remains pending.",
+    "C-prefixed InvoiceNo values are source-documented cancellations, not inferred returns.",
+    "Non-C negative quantities, all zero-price records, and negative-price adjustments are preserved in source tables but excluded from paid-sale metrics and eligible order counting.",
+    "Gross Sales reference calculation uses GBP per the UCI source documentation; tax and discount values are not present and are not invented.",
+    "Returns, Return Transactions, and Net Sales are unavailable, never zero.",
+    "This mapping is approved for isolated local development only. Formal stakeholder approval remains pending; this status is not release approval.",
+    "The Dashboard adapter configuration and SQL view are generated from dashboardAdapter in this mapping so the MCP and Dashboard use the same versioned business rules."
+  ]
+}
