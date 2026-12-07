@@ -41,6 +41,12 @@ test('v1.2 local MCP metrics, labels, filters, rankings, and read-only boundary'
     assert.equal(mapping.productLabelMapping.entries, 4070)
     assert.equal(mapping.productLabelMapping.reviewedEntries, 7)
 
+    const relationships = (await client.callTool({ name: 'get_relationships', arguments: {} })).structuredContent
+    assert.equal(relationships.datasetId, 'online-retail-demo')
+    assert.equal(relationships.mappingVersion, '1.2.1-rule-candidate')
+    assert.equal(relationships.relationships.some(({ from, to }) =>
+      from === 'retail_data.invoice_lines.invoice_id' && to === 'retail_data.invoices.invoice_id'), true)
+
     // Keep exact full-dataset checks while staying within the per-query timeout under test concurrency.
     const source = (await query(`SELECT count(*)::text AS source_rows
       FROM retail_data.analytics_v1_2_1_dev`))[0]
