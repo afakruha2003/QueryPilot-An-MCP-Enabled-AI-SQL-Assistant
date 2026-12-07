@@ -41,24 +41,29 @@ test('v1.2 local MCP metrics, labels, filters, rankings, and read-only boundary'
     assert.equal(mapping.productLabelMapping.entries, 4070)
     assert.equal(mapping.productLabelMapping.reviewedEntries, 7)
 
-    const metrics = (await query(`SELECT count(*)::text AS source_rows,
-      count(DISTINCT line_id)::text AS unique_lines,
-      sum(CASE WHEN sale_id IS NOT NULL THEN 1 ELSE 0 END)::text AS eligible_rows,
-      sum(sale_units)::text AS paid_units,
-      sum(gross)::text AS gross_sales,
-      sum(returns)::text AS returns,
-      (sum(gross)-sum(returns))::text AS net_sales,
-      count(DISTINCT sale_id)::text AS total_orders,
-      count(DISTINCT return_id)::text AS return_transactions
+    // Keep exact full-dataset checks while staying within the per-query timeout under test concurrency.
+    const source = (await query(`SELECT count(*)::text AS source_rows
       FROM retail_data.analytics_v1_2_1_dev`))[0]
-    assert.deepEqual(metrics, {
-      source_rows: '541909', unique_lines: '541909', eligible_rows: '530104',
-      paid_units: '5588376', gross_sales: '10666684.5440', returns: '896812.4900',
-      net_sales: '9769872.0540', total_orders: '20002', return_transactions: '3837',
+    const sales = (await query(`SELECT count(*)::text AS eligible_rows,
+      sum(sale_units)::text AS paid_units,sum(gross)::text AS gross_sales
+      FROM retail_data.analytics_v1_2_1_dev WHERE sale_id IS NOT NULL`))[0]
+    const returns = (await query(`SELECT sum(returns)::text AS returns
+      FROM retail_data.analytics_v1_2_1_dev`))[0]
+    const orders = (await query(`SELECT count(DISTINCT sale_id)::text AS total_orders
+      FROM retail_data.analytics_v1_2_1_dev WHERE sale_id IS NOT NULL`))[0]
+    const returnTransactions = (await query(`SELECT count(DISTINCT return_id)::text AS return_transactions
+      FROM retail_data.analytics_v1_2_1_dev WHERE return_id IS NOT NULL`))[0]
+    assert.equal(source.source_rows, '541909')
+    assert.deepEqual(sales, {
+      eligible_rows: '530104', paid_units: '5588376', gross_sales: '10666684.5440',
     })
+    assert.equal(returns.returns, '896812.4900')
+    assert.equal((Number(sales.gross_sales) - Number(returns.returns)).toFixed(4), '9769872.0540')
+    assert.equal(orders.total_orders, '20002')
+    assert.equal(returnTransactions.return_transactions, '3837')
 
     const ranking = await query(`SELECT a.product_identifier, l.display_label,
-      sum(a.gross)::numeric(20,2)::text AS gross
+      a.gross AS gross
       FROM (SELECT product_identifier,sum(gross)::numeric(20,2)::text AS gross
         FROM retail_data.analytics_v1_2_1_dev
         WHERE sale_id IS NOT NULL AND merchandise_ranking_eligible
@@ -88,7 +93,7 @@ test('v1.2 local MCP metrics, labels, filters, rankings, and read-only boundary'
     assert.deepEqual(joinedIntegrity, { joined_rows: '541909', unique_lines: '541909' })
 
     const filtered = (await query(`SELECT count(*)::text AS rows, sum(gross)::text AS gross, sum(returns)::text AS returns
-      FROM retail_data.analytics_v1_2_0_dev
+      FROM retail_data.analytics_v1_2_1_dev
       WHERE date >= DATE '2010-12-01' AND date <= DATE '2010-12-01'
         AND country = 'United Kingdom' AND product = '22423'`))[0]
     assert.ok(Number(filtered.rows) > 0)
@@ -96,7 +101,7 @@ test('v1.2 local MCP metrics, labels, filters, rankings, and read-only boundary'
       coalesce(sum(gross),0)::text AS gross,
       coalesce(sum(returns),0)::text AS returns,
       count(DISTINCT return_id)::text AS return_transactions
-      FROM retail_data.analytics_v1_2_0_dev WHERE false`))[0]
+      FROM retail_data.analytics_v1_2_1_dev WHERE false`))[0]
     assert.deepEqual(empty, { rows: '0', gross: '0', returns: '0', return_transactions: '0' })
 
     const labels = (await query(`SELECT product_identifier,display_label,review_status
