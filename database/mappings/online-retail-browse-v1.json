@@ -1,0 +1,14 @@
+{
+  "datasetId": "online-retail-demo",
+  "version": "1.0.0-draft",
+  "label": "Online Retail demonstration data",
+  "schema": "retail_data",
+  "view": "browse_v1",
+  "key": "stable_line_id",
+  "columns": {
+    "invoice": "invoice_code",
+    "product": "product_name",
+    "date": "invoice_date",
+    "country": "market"
+  }
+}
