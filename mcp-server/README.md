@@ -49,7 +49,7 @@ For the local Online Retail setup, use the existing versioned profile and activa
 
 Run `npm test` here. PostgreSQL integration tests use `MCP_TEST_DATABASE_URL`; set it only to the restricted local MCP login and do not print it. Unit and stdio tests do not require a live database.
 
-The current PostgreSQL-enabled suite has 23 tests: 21 passed and 2 timed out under the existing 3,000 ms query limit. The failures are expensive aggregate statements in the v1.2.1 and v1.1.0 integration cases. Do not raise the timeout or suppress these failures. Ordinary schema discovery, paging, SQL rejection, mapping lifecycle, and the restricted MCP product-label lookup passed. See [SRS traceability](../database/SRS_TRACEABILITY.md) for current evidence and open requirements.
+The PostgreSQL-enabled suite currently passes all 23 tests with the existing 3,000 ms statement timeout. Exact full-dataset metrics remain asserted, but expensive aggregates are issued as smaller read-only queries so separate integration tests do not time out while running concurrently. The integration cases also use only objects approved by their active mapping and isolate candidate-mapping checks from the local activation file. The original all-metrics v1.2.1 statement still exceeds 3,000 ms in a live MCP call; no timeout, pool limit, SQL policy, index, or database definition was changed. Five-user p95 performance is not yet qualified. See [SRS traceability](../database/SRS_TRACEABILITY.md) for measured results and open requirements.
 
 ## Integration guidance
 
