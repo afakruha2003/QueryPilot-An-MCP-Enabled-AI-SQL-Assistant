@@ -1,10 +1,18 @@
 # Database setup and retail mappings
 
+> **Local development status (2026-12-07):** PostgreSQL 16 `querypilot_retail` runs on loopback port `5433`; the Online Retail source contains 541,909 preserved invoice lines. Mapping `1.2.1-rule-candidate` is development-approved only; formal stakeholder and release-baseline approvals remain pending. An additive operational product catalog, restricted writer role, and mapping-label overlay are installed. The existing Backend form engine passed isolated API integration tests, but its running process must restart to load the updated local profile. The two known MCP aggregate timeouts at the 3,000 ms limit remain unresolved. This is not a release configuration.
+
 The application database and the active retail dataset are separate concerns and must use separate credentials. The root Docker Compose file provides only a local development PostgreSQL instance; it does not create or import a retail dataset.
 
 The technical team prepares retail data as related PostgreSQL tables and approves a versioned semantic mapping before activation. Add real mapping files only after the dataset, business rules, editable fields, and required versus optional concepts are agreed. Do not infer joins, sales definitions, or physical table names from the UI.
 
 The assistant must connect with a read-only role. Business form writes use a separate narrowly scoped role and are restricted to approved tables and fields. Retail record deletion and schema changes are outside the first release.
+
+## Local application status and manual check
+
+The local app uses `http://127.0.0.1:5173/`, Backend port `3001`, and PostgreSQL `127.0.0.1:5433`. Business Admin login is provisioned locally. The Retail Data page and CSV export use the customer-free browse projection. Dashboard uses the development-approved mapping. Admin Forms are configured for the operational product catalog; restart the Backend process before using them. The Assistant remains Preview without Agent/LLM integration.
+
+To reproduce, keep the existing PostgreSQL service running, start the Backend with `npm run dev:backend`, then the Frontend with `npm run dev:frontend`. Backend smoke tests create and remove a disposable employee and write test audit events; use an isolated application database. Admin and Employee form authorization and mutation behavior are covered by the isolated Phase 5 integration checks recorded in `database/SRS_TRACEABILITY.md`.
 
 ## Local application database
 
@@ -70,6 +78,18 @@ Example configuration for a disposable test schema:
 - Supported fields are `text` with a maximum length, `integer` (32-bit), `choice` with a finite strings list, and `reference` with an approved lookup view. Reference options require stable IDs and understandable labels and are limited to 200. Enforce foreign keys and business constraints in the database as well.
 - Audit rows contain only configured permitted values. The audit page shows retail-form and account events in separate views. Include the retail audit table in the retail backup and restore plan.
 
+### Online Retail operational catalog
+
+`schema/005-operational-product-catalog.sql` adds the sparse `retail_data.operational_products` table without backfilling, editing, or deleting historical product rows. `catalog_id` is a generated form/API key equal to immutable `stock_code`; `display_name` is the only editable business value. The table is intentionally sparse: create a row to add a new operational product or establish a current display-name override for an existing StockCode. This does not create invoice lines or sales. Catalog-only products are marked unclassified and excluded from merchandise rankings.
+
+`database/forms/online-retail-v1.2.1-development.json` is the dataset-specific form allowlist. Its matching loopback profile is stored under ignored `database/runtime/` and identifies `RETAIL_WRITE_DATABASE_URL`. The login role inherits only the `querypilot_retail_writer` group. The root `.env` keeps the generated local-only writer URL; never print or commit it. The current Backend process must restart to load the updated runtime profile and writer URL. Until then, the existing process may continue to report forms unavailable.
+
+The database trigger rejects any StockCode change and sets the revision on insert/update. The Backend form engine submits StockCode again on update, so the UI may accept an attempted edit but the database rejects it with a validation error. Audit insertion uses the same retail database transaction as the catalog mutation. The label view `product_labels_v1_2_1_dev` prefers an operational display name, then preserves the versioned mapping label; new, unmapped codes are unclassified and not ranking-eligible. Historical `products.description` remains unchanged.
+
+After restarting the Backend, sign in as Business Admin and open Admin Forms. Select `Operational product catalog`. Use **Start a new record** to create a new product or establish a display-name override for an existing StockCode; the same StockCode cannot be entered twice in the operational catalog. The returned record ID is its StockCode and can be entered to reopen it later. Save a changed display name and confirm the revision advances; trying to change StockCode must fail. Employee and unauthenticated write requests must be denied. The forms API is `GET /api/retail/forms`, `GET /api/retail/forms/product_catalog`, `POST /api/retail/forms/product_catalog/records`, and `PUT /api/retail/forms/product_catalog/records/{StockCode}`.
+
+To roll back write access and restore the original label view without deleting operational or audit data, run `schema/rollback-005-operational-product-catalog.sql` as the retail database owner. A restored Backend profile should also omit `formsPath` and `writeUrlEnv` before the service is restarted.
+
 ## Approved analytics projection
 
 Set `RETAIL_ANALYTICS_CONFIG` to a reviewed JSON file and keep its dataset ID and version aligned with the browse configuration. The same dedicated read role needs SELECT on the analytics view. Its definition should implement the approved mapping’s joins, eligibility, money conversion, country definition and business date. Member C should consume the same approved metric contract through the service boundary agreed with B and A.
@@ -100,6 +120,16 @@ Set `RETAIL_ANALYTICS_CONFIG` to a reviewed JSON file and keep its dataset ID an
 - Supply a business-date column with the approved business timezone already applied. Date filters are inclusive. Product and country use case-insensitive exact matching against approved labels. Define unambiguous, stable grouping labels. Omit unsupported dimensions.
 - Choose `gross` or `saleUnits` as the approved product ranking, or omit ranking to leave the chart unavailable. The configured ranking applies to eligible sales rows. Country charts show gross sales. The UI and report disclose the bounds for monthly and country series.
 - The PDF is a textual summary of the dashboard results and series. To export labels outside printable ASCII, configure `RETAIL_PDF_FONT` with a server-side path to a TrueType or OpenType font that covers the dataset’s scripts and verify the result. Use a reviewed, locally installed font.
+
+## Online Retail 1.2.1 local development activation
+
+The SRS reserves named stakeholder approval for the implementation baseline. This profile uses the explicit `development-approved` state and leaves `decisionState.formalStakeholderApproval` as `pending`; it is for the loopback development database only and must not be described as formal approval.
+
+`dashboardAdapter` in `mappings/online-retail-v1.2.1-rule-candidate.json` is the source for the Dashboard analytics projection and its adapter config. `mcp-server/src/dashboard-adapter.js` builds the view SQL and config; Backend consumes that generated config through its existing `analyticsPath` interface. The generic Backend and Frontend source remain unchanged. Development-approved connections are restricted to loopback hosts.
+
+The version-specific activation script `node database/activate_local_dashboard_mapping_v1_2_1.js` uses the local owner URL from ignored `database/.env.local`, creates versioned views without changing source records, grants SELECT to the existing Backend/MCP read roles, writes ignored runtime profiles, and publishes the activation command. It refuses unexpected hosts, database state, or pre-existing versioned views. Do not rerun it for the already-created version.
+
+For manual Dashboard verification, sign in as Business Admin and check dataset version, KPIs, monthly/country/product series, filters, empty results, and unavailable metrics. Run `npm test` from `mcp-server` with `MCP_TEST_DATABASE_URL` set to the restricted local MCP connection; run `npm run test:backend` only against an isolated application database. Never print environment values. The generated runtime profile is ignored and local-only; traceability records actual results and remaining MAP-04 cross-process/cache limitations.
 
 ## Runtime activation for the Express API
 
