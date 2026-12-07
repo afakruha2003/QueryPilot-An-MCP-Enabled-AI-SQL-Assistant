@@ -23,7 +23,8 @@ async function loadDashboard(retail, { analyticsPath }) {
     }
     const relation = identifier(config.schema) + '.' + identifier(config.view)
     const fields = {}
-    for (const key of ['gross', 'saleId', 'returns', 'returnId', 'date', 'country', 'product', 'saleUnits']) {
+    for (const key of ['gross', 'saleId', 'returns', 'returnId', 'date', 'country', 'product', 'saleUnits',
+      'productIdentifier', 'merchandiseRankingEligible']) {
       if (Object.hasOwn(config.columns, key)) fields[key] = identifier(config.columns[key])
     }
     if (!fields.gross || !fields.saleId) throw new Error('Missing core analytics fields')
@@ -37,11 +38,53 @@ async function loadDashboard(retail, { analyticsPath }) {
     )
     if (!metadata?.readable || !['v', 'm'].includes(metadata.relkind)) throw new Error('Approved analytics view required')
     const types = { gross: 'numeric', saleId: 'text', returns: 'numeric', returnId: 'text', date: 'date',
-      country: 'text', product: 'text', saleUnits: 'numeric' }
+      country: 'text', product: 'text', saleUnits: 'numeric', productIdentifier: 'text',
+      merchandiseRankingEligible: 'boolean' }
     const projection = Object.entries(fields).map(([key, field]) => field + '::' + types[key] + ' AS "' + key + '"')
     await retail.retailPool.query('SELECT ' + projection.join(', ') + ' FROM ' + relation + ' LIMIT 0')
+    let productLabels
+    if (config.productLabels !== undefined) {
+      const labelConfig = config.productLabels
+      if (!labelConfig || typeof labelConfig !== 'object' || !fields.productIdentifier ||
+          !labelConfig.columns || !identifierPattern.test(labelConfig.schema || '') ||
+          !identifierPattern.test(labelConfig.view || '')) throw new Error('Invalid product-label configuration')
+      const labelColumns = {
+        productIdentifier: identifier(labelConfig.columns.productIdentifier),
+        displayLabel: identifier(labelConfig.columns.displayLabel),
+      }
+      const labelRelation = identifier(labelConfig.schema) + '.' + identifier(labelConfig.view)
+      const { rows: [labelMetadata] } = await retail.retailPool.query(
+        `SELECT relkind, has_table_privilege(oid, 'SELECT') AS readable
+         FROM pg_class WHERE oid = to_regclass($1)`, [labelRelation],
+      )
+      if (!labelMetadata?.readable || !['v', 'm'].includes(labelMetadata.relkind)) {
+        throw new Error('Approved product-label view required')
+      }
+      await retail.retailPool.query(
+        `SELECT ${labelColumns.productIdentifier}::text, ${labelColumns.displayLabel}::text
+         FROM ${labelRelation} LIMIT 0`,
+      )
+      const { rows: [duplicateLabel] } = await retail.retailPool.query(
+        `SELECT ${labelColumns.productIdentifier}::text AS product_identifier
+         FROM ${labelRelation} GROUP BY 1 HAVING count(*) > 1 LIMIT 1`,
+      )
+      if (duplicateLabel) throw new Error('Product-label identifiers must be unique')
+      productLabels = { relation: labelRelation, fields: labelColumns }
+    }
+    const productRankings = config.productRankings === undefined ? [] : config.productRankings
+    if (!Array.isArray(productRankings) || productRankings.some((ranking) =>
+      !ranking || typeof ranking.id !== 'string' || !/^[a-z][a-z0-9_]{0,62}$/.test(ranking.id) ||
+      !['gross', 'saleUnits'].includes(ranking.field) || !fields[ranking.field]) ||
+      new Set(productRankings.map(({ id }) => id)).size !== productRankings.length) {
+      throw new Error('Invalid product-ranking configuration')
+    }
+    if (config.defaultProductRanking !== undefined &&
+        !productRankings.some(({ id }) => id === config.defaultProductRanking)) {
+      throw new Error('Default product ranking is not configured')
+    }
     return { ...retail, fields, projection: projection.join(', '), analyticsRelation: relation,
-      currency: config.currency, ranking: config.productRanking }
+      currency: config.currency, ranking: config.productRanking, productLabels, productRankings,
+      defaultProductRanking: config.defaultProductRanking }
   } catch (error) {
     console.error('Retail analytics activation failed. Check the approved view and mapping.', error.code || error.name)
     return null
@@ -69,7 +112,9 @@ function dashboardFilters(query, dashboard) {
         (type === 'date' && !validDate(input))) throw bad()
     filters[name] = input
     values.push(input)
-    const column = dashboard.fields[field] + '::' + type
+    const sourceField = field === 'product'
+      ? dashboard.fields.productIdentifier || dashboard.fields.product : dashboard.fields[field]
+    const column = sourceField + '::' + type
     const bind = '$' + values.length + '::' + type
     conditions.push(type === 'text' ? 'lower(' + column + ') = lower(' + bind + ')' : column + ' ' + operator + ' ' + bind)
   }
@@ -88,6 +133,15 @@ async function queryDashboard(dashboard, query) {
       (query.version !== undefined && query.version !== dataset.version)) {
     throw new ApiError(409, 'RETAIL_CONFIGURATION_CHANGED', 'The retail dataset changed. Refresh the dashboard.')
   }
+  let selectedRanking
+  if (dashboard.productRankings.length) {
+    const rankingId = query.ranking ?? dashboard.defaultProductRanking
+    selectedRanking = dashboard.productRankings.find(({ id }) => id === rankingId)
+    if (!selectedRanking) throw new ApiError(400, 'INVALID_DASHBOARD_FILTER', 'Choose an available product ranking.')
+  } else if (query.ranking !== undefined) {
+    throw new ApiError(400, 'INVALID_DASHBOARD_FILTER', 'Product ranking selection is unavailable for this mapping.')
+  }
+  const rankingField = selectedRanking?.field || ranking
   const { filters, values, where } = dashboardFilters(query, dashboard)
   const filtered = 'WITH filtered AS (SELECT ' + dashboard.projection + ' FROM ' + dashboard.analyticsRelation + where + ') '
   const gross = sum('gross')
@@ -114,14 +168,43 @@ async function queryDashboard(dashboard, query) {
       ' GROUP BY 1 ORDER BY (' + sum(amount) + ') DESC NULLS LAST, 1 LIMIT ' + limit,
     )).rows
     const countries = fields.country ? await group('country', 'gross', 21) : null
-    const products = ranking ? await group('product', ranking === 'saleUnits' ? '"saleUnits"' : 'gross', 10, true) : null
+    let products = null
+    if (rankingField) {
+      const productIdField = fields.productIdentifier ? '"productIdentifier"' : fields.product
+      const rankField = rankingField === 'saleUnits' ? '"saleUnits"' : 'gross'
+      const rankingCondition = fields.merchandiseRankingEligible
+        ? ' AND "merchandiseRankingEligible" IS TRUE'
+        : fields.product ? ' AND "product" IS NOT NULL' : ''
+      const labelJoin = dashboard.productLabels
+        ? ` LEFT JOIN ${dashboard.productLabels.relation} AS product_labels
+             ON product_labels.${dashboard.productLabels.fields.productIdentifier} = ranked.product_id`
+        : ''
+      const displayLabel = dashboard.productLabels
+        ? `COALESCE(product_labels.${dashboard.productLabels.fields.displayLabel}::text, ranked.product_id)`
+        : 'ranked.product_id'
+      products = (await read(
+        `SELECT ranked.product_id AS label, ranked.product_id AS "productId",
+                ${displayLabel} AS "displayLabel", ranked.value::text AS value
+         FROM (
+           SELECT ${productIdField}::text AS product_id, SUM(${rankField}) AS value
+           FROM filtered
+           WHERE "saleId" IS NOT NULL AND ${productIdField} IS NOT NULL${rankingCondition}
+           GROUP BY 1 ORDER BY value DESC NULLS LAST, product_id LIMIT 10
+         ) AS ranked${labelJoin}
+         ORDER BY ranked.value DESC NULLS LAST, ranked.product_id`,
+      )).rows
+    }
     await client.query('COMMIT')
     return {
       dataset, currency, filters, generatedAt: new Date().toISOString(), kpis,
       capabilities: { date: Boolean(fields.date), country: Boolean(fields.country), product: Boolean(fields.product) },
       monthly: monthly?.slice(0, 36).reverse() ?? null, countries: countries?.slice(0, 20) ?? null, products,
       limits: { monthly: (monthly?.length ?? 0) > 36, countries: (countries?.length ?? 0) > 20 },
-      productRanking: ranking ?? null,
+      productRanking: rankingField ?? null,
+      ...(selectedRanking ? {
+        productRankingId: selectedRanking.id,
+        productRankings: dashboard.productRankings.map(({ id }) => id),
+      } : {}),
     }
   } catch (error) {
     await client.query('ROLLBACK')
@@ -135,7 +218,7 @@ async function queryFilterOptions(dashboard, query) {
   if (!dashboard) throw new ApiError(503, 'DASHBOARD_UNAVAILABLE', 'No approved analytics mapping is available.')
   const field = query.field
   const column = field === 'country' ? dashboard.fields.country :
-    field === 'product' ? dashboard.fields.product : null
+    field === 'product' ? dashboard.fields.productIdentifier || dashboard.fields.product : null
   if (!column) throw new ApiError(400, 'INVALID_DASHBOARD_FILTER', 'Choose an available country or product filter.')
   if ((query.dataset !== undefined && query.dataset !== dashboard.dataset.id) ||
       (query.version !== undefined && query.version !== dashboard.dataset.version)) {
@@ -144,6 +227,26 @@ async function queryFilterOptions(dashboard, query) {
   const search = query.search ?? ''
   if (typeof search !== 'string' || search.length > 120 || search.includes('\0')) {
     throw new ApiError(400, 'INVALID_DASHBOARD_FILTER', 'Check the filter search text.')
+  }
+  if (field === 'product' && dashboard.productLabels) {
+    const valueColumn = 'analytics.' + column
+    const labelColumn = 'product_labels.' + dashboard.productLabels.fields.displayLabel
+    const { rows } = await dashboard.retailPool.query(
+      `SELECT DISTINCT ${valueColumn}::text AS value,
+              COALESCE(${labelColumn}::text, ${valueColumn}::text) AS label
+       FROM ${dashboard.analyticsRelation} AS analytics
+       LEFT JOIN ${dashboard.productLabels.relation} AS product_labels
+         ON product_labels.${dashboard.productLabels.fields.productIdentifier} = ${valueColumn}
+       WHERE ${valueColumn} IS NOT NULL AND btrim(${valueColumn}::text) <> ''
+         AND ($1 = '' OR strpos(lower(${valueColumn}::text), lower($1)) > 0
+              OR strpos(lower(${labelColumn}::text), lower($1)) > 0)
+       ORDER BY label, value LIMIT 51`, [search.trim()],
+    )
+    return {
+      options: rows.slice(0, 50).map(({ value }) => value),
+      labeledOptions: rows.slice(0, 50).map(({ value, label }) => ({ value, label })),
+      hasMore: rows.length > 50,
+    }
   }
   const { rows } = await dashboard.retailPool.query(
     'SELECT DISTINCT ' + column + '::text AS value FROM ' + dashboard.analyticsRelation +
@@ -156,7 +259,8 @@ async function queryFilterOptions(dashboard, query) {
 
 async function reportPdf(result) {
   const labels = [result.dataset.label, ...Object.values(result.filters),
-    ...(result.countries ?? []).map(({ label }) => label), ...(result.products ?? []).map(({ label }) => label)]
+    ...(result.countries ?? []).map(({ label }) => label),
+    ...(result.products ?? []).map(({ displayLabel, label }) => displayLabel ?? label)]
   if (!process.env.RETAIL_PDF_FONT && labels.some((label) => /[^\x20-\x7E]/.test(label))) {
     throw new ApiError(503, 'REPORT_FONT_REQUIRED', 'The report needs a font that supports this dataset’s labels.')
   }
@@ -191,7 +295,7 @@ async function reportPdf(result) {
     for (const row of result.countries ?? []) line(row.label + '  ' + value(row.value))
     heading('Top-selling products')
     if (!result.products?.length) line(result.products ? 'No matching results.' : 'Unavailable.')
-    for (const row of result.products ?? []) line(row.label + '  ' + value(row.value, result.productRanking === 'gross'))
+    for (const row of result.products ?? []) line((row.displayLabel ?? row.label) + '  ' + value(row.value, result.productRanking === 'gross'))
   } finally {
     doc.end()
   }
