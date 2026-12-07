@@ -1,0 +1,9 @@
+{
+  "datasetId": "online-retail-demo",
+  "version": "1.0.0-draft",
+  "label": "Online Retail demonstration data",
+  "readUrlEnv": "RETAIL_READ_DATABASE_URL",
+  "browsePath": "../mappings/online-retail-browse-v1.json",
+  "mcpDatabaseUrlEnv": "MCP_DATABASE_URL",
+  "mcpMappingPath": "../mappings/online-retail-v1.json"
+}
