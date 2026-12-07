@@ -1,0 +1,30 @@
+{
+  "datasetId": "online-retail-demo",
+  "version": "1.2.1-rule-candidate",
+  "forms": [
+    {
+      "id": "product_catalog",
+      "label": "Operational product catalog",
+      "schema": "retail_data",
+      "table": "operational_products",
+      "key": "catalog_id",
+      "versionColumn": "revision",
+      "fields": [
+        {
+          "column": "stock_code",
+          "label": "StockCode",
+          "type": "text",
+          "required": true,
+          "maxLength": 120
+        },
+        {
+          "column": "display_name",
+          "label": "Current display name",
+          "type": "text",
+          "required": true,
+          "maxLength": 120
+        }
+      ]
+    }
+  ]
+}
