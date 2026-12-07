@@ -56,6 +56,20 @@ test('rejects invalid business concept, currency, timestamp and filter metadata'
   assert.throws(() => validateMapping({ ...mapping, productRankings: [{ ...mapping.productRankings[0], groupBy: 'retail_data.products.description' }] }))
 })
 
+test('validates product ranking fields against declared entities for any retail schema', async () => {
+  const mapping = await loadMapping(candidateMappingPath)
+  const alternate = {
+    ...mapping,
+    entities: [{ name: 'product', source: 'shop_demo.product_catalog', grain: 'one row per product', fields: ['product_id', 'sku_code'], identifierField: 'sku_code' }],
+    productRankings: mapping.productRankings.map((ranking) => ({ ...ranking, groupBy: 'shop_demo.product_catalog.sku_code' })),
+  }
+  assert.equal(validateMapping(alternate), alternate)
+  assert.throws(() => validateMapping({
+    ...alternate,
+    productRankings: alternate.productRankings.map((ranking) => ({ ...ranking, groupBy: 'shop_demo.product_catalog.missing' })),
+  }), /productRankings are invalid/)
+})
+
 test('generates the Dashboard view and config from the development-approved mapping', async () => {
   const mapping = await loadMapping(candidateMappingPath)
   const adapter = createDashboardAdapter(mapping)
