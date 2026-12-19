@@ -4,8 +4,8 @@ Read [the SRS](SQL_Assistant_SRS.docx) for the requirement IDs and [the team han
 
 ## Entry points and data model
 
-- `backend/src/server.js` wires Express, authentication middleware, account and audit routes, and the API error handler. `db.js` provides pooled queries and transactional writes. `passwords.js` defines account input validation and bcrypt helpers.
-- `backend/src/accounts.sql` defines the `app` schema. `setup.js` installs the initial schema and bootstraps an administrator. Use versioned migrations for future structural changes and preserve existing accounts and audit history.
+- `backend/src/server.js` composes the Express application. `routes/` registers paths and middleware, `controllers/` handles HTTP responses, and `services/` implements business operations. `models/` contains database access and the application schema. `middleware/` contains request, session and role checks. `config/database.js` provides the pool and transaction helper.
+- `backend/src/models/accounts.sql` defines the `app` schema. `setup.js` installs the initial schema and bootstraps an administrator. Use versioned migrations for future structural changes and preserve existing accounts and audit history.
 - `frontend/src/api.js` is the same-origin fetch wrapper. `App.jsx` restores the cookie session and handles sign-out and 401 session notices. The login, employee, password and audit screens consume API responses. UI navigation visibility is presentation only.
 - IDs backed by PostgreSQL bigint are JSON strings. Session cookies are opaque, HTTP-only, same-site and secure in production. The database stores token hashes. Protected requests renew the idle window. Resetting or deleting an employee revokes sessions. Cookie-authenticated mutation requests require the exact configured Origin. Keep the shared-origin proxy architecture unless you explicitly redesign CSRF and CORS.
 - Preserve audit snapshots as permitted fields only. Account actions and audit entries commit together. Actor identity and target IDs survive account deletion. Never store passwords, hashes, recovery metadata or session tokens in snapshots.
@@ -40,7 +40,7 @@ The recovery module keeps SMTP credentials on the server and stores token hashes
 
 ## Retail browse routes
 
-`backend/src/retail.js` owns startup validation of the approved view, query construction, bounded reads and CSV generation. `frontend/src/pages/RetailDataPage.jsx` uses the shared API wrapper for JSON and CSV.
+`backend/src/services/retail.js` owns startup validation of the approved view, query construction, bounded reads and CSV generation. `frontend/src/pages/RetailDataPage.jsx` uses the shared API wrapper for JSON and CSV.
 
 - `GET /api/retail/records` takes optional `search`, `country`, `status`, `page`, and `size` (50, 100 or 250). Returns `{dataset,columns,filters,page,rows,hasNext}`. Values are strings or null. Search matches invoice or product case-insensitively. Optional filters apply only when the field is mapped.
 - `GET /api/retail/records.csv` uses the same filter values and permissions as browsing and supports expected `dataset` and `version`. It returns a UTF-8 CSV attachment. Stale dataset identity returns 409. Missing approved configuration returns 503 after authentication on both endpoints.
@@ -49,7 +49,7 @@ The recovery module keeps SMTP credentials on the server and stores token hashes
 
 ## Retail form routes
 
-`backend/src/retail-forms.js` activates approved forms only when their dataset ID and mapping version match the active browse configuration. Every form and retail-audit request requires an authenticated Business Admin. Keep this path separate from the assistant.
+`backend/src/services/retail-forms.js` activates approved forms only when their dataset ID and mapping version match the active browse configuration. Every form and retail-audit request requires an authenticated Business Admin. Keep this path separate from the assistant.
 
 - `GET /api/retail/forms` returns `{dataset,forms}`. `GET /api/retail/forms/:form` returns `{fields}` with approved input metadata and lookup labels.
 - `GET /api/retail/forms/:form/records/:id` returns `{record:{id,version,values}}`. `POST /api/retail/forms/:form/records` creates a record. `PUT /api/retail/forms/:form/records/:id` updates an existing record.
@@ -58,7 +58,7 @@ The recovery module keeps SMTP credentials on the server and stores token hashes
 
 ## Dashboard routes
 
-`backend/src/dashboard.js` owns analytics configuration, read-only aggregations and PDF report generation. Both routes require a session and use the same approved view and filter logic. The dashboard issues its series queries in one repeatable-read transaction. Each request is bound to the registered dataset ID and mapping version.
+`backend/src/services/dashboard.js` owns analytics configuration, read-only aggregations and PDF report generation. Both routes require a session and use the same approved view and filter logic. The dashboard issues its series queries in one repeatable-read transaction. Each request is bound to the registered dataset ID and mapping version.
 
 - `GET /api/retail/dashboard` returns `{dataset,currency,filters,generatedAt,kpis,capabilities,monthly,countries,products,limits,productRanking}`. Numeric values are exact decimal strings or null. An absent series is null. An available series with no matching rows is an empty array.
 - Both dashboard routes accept `from`, `to`, `country`, `product` and optionally expected `dataset` and `version`. `GET /api/retail/dashboard.pdf` returns a PDF attachment. Keep 503 for an unavailable configuration and 409 for version mismatches.
@@ -66,7 +66,7 @@ The recovery module keeps SMTP credentials on the server and stores token hashes
 
 ## Retail snapshot lifecycle
 
-`backend/src/retail-snapshots.js` builds a private Express router and resource set per active retail configuration. New requests capture the active router. Retired pools drain after requests release the snapshot. Startup environment settings remain supported. In operator-file mode, keep optional feature validation within snapshot construction and only publish a new generation after complete validation.
+`backend/src/services/retail-snapshots.js` builds a private Express router and resource set per active retail configuration. New requests capture the active router. Retired pools drain after requests release the snapshot. Startup environment settings remain supported. In operator-file mode, keep optional feature validation within snapshot construction and only publish a new generation after complete validation.
 
 `GET /api/retail/generation` returns an opaque token without updating sessions. React polls it while signed in, remounts the current page after a change and shows a notification. If a future assistant integration adds persistent or in-flight context, bind that context to the captured dataset/version and invalidate it on generation changes. The current rollback pointer is process-local. See the [runtime activation runbook](../database/README.md#runtime-activation-for-the-express-api) for restart and multi-instance limitations.
 

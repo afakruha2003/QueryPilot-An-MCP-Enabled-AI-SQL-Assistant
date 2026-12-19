@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
-import { pool } from './db.js'
+import { pool } from './config/database.js'
 
 const origin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173'
 const base = 'http://127.0.0.1:' + (process.env.PORT || 3001) + '/api'

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import PDFDocument from 'pdfkit'
-import { ApiError } from './passwords.js'
+import { ApiError } from '../middleware/api-error.js'
 
 const identifierPattern = /^[a-z_][a-z0-9_]{0,62}$/
 const metrics = {
@@ -13,7 +13,7 @@ function identifier(value) {
   return '"' + value + '"'
 }
 
-async function loadDashboard(retail, { analyticsPath }) {
+export async function loadDashboard(retail, { analyticsPath }) {
   if (!retail || !analyticsPath) return null
   try {
     const config = JSON.parse(await readFile(analyticsPath, 'utf8'))
@@ -126,7 +126,7 @@ function sum(field) {
   return 'CASE WHEN COUNT(*) = COUNT(' + field + ') THEN COALESCE(SUM(' + field + '),0) END'
 }
 
-async function queryDashboard(dashboard, query) {
+export async function queryDashboard(dashboard, query) {
   if (!dashboard) throw new ApiError(503, 'DASHBOARD_UNAVAILABLE', 'No approved analytics mapping is available.')
   const { dataset, fields, currency, ranking } = dashboard
   if ((query.dataset !== undefined && query.dataset !== dataset.id) ||
@@ -214,7 +214,7 @@ async function queryDashboard(dashboard, query) {
   }
 }
 
-async function queryFilterOptions(dashboard, query) {
+export async function queryFilterOptions(dashboard, query) {
   if (!dashboard) throw new ApiError(503, 'DASHBOARD_UNAVAILABLE', 'No approved analytics mapping is available.')
   const field = query.field
   const column = field === 'country' ? dashboard.fields.country :
@@ -257,7 +257,7 @@ async function queryFilterOptions(dashboard, query) {
   return { options: rows.slice(0, 50).map(({ value }) => value), hasMore: rows.length > 50 }
 }
 
-async function reportPdf(result) {
+export async function reportPdf(result) {
   const labels = [result.dataset.label, ...Object.values(result.filters),
     ...(result.countries ?? []).map(({ label }) => label),
     ...(result.products ?? []).map(({ displayLabel, label }) => displayLabel ?? label)]
@@ -300,20 +300,4 @@ async function reportPdf(result) {
     doc.end()
   }
   return output
-}
-
-export async function registerDashboard(app, { retail, route, requireSession, profile }) {
-  const dashboard = await loadDashboard(retail, profile)
-  app.get('/api/retail/dashboard/options', requireSession, route(async (req, res) => {
-    res.json(await queryFilterOptions(dashboard, req.query))
-  }))
-  app.get('/api/retail/dashboard', requireSession, route(async (req, res) => {
-    res.json(await queryDashboard(dashboard, req.query))
-  }))
-  app.get('/api/retail/dashboard.pdf', requireSession, route(async (req, res) => {
-    const result = await queryDashboard(dashboard, req.query)
-    const pdf = await reportPdf(result)
-    res.attachment('dashboard-' + result.dataset.id + '.pdf').type('application/pdf').send(pdf)
-  }))
-  return dashboard
 }

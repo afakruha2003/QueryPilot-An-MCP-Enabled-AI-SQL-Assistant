@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
-import { ApiError } from './passwords.js'
+import { ApiError } from '../middleware/api-error.js'
 
 const token = /^[a-z_][a-z0-9_]{0,62}$/
 function identifier(value) {
@@ -11,9 +11,9 @@ function label(value) {
   if (typeof value !== 'string' || !value.trim() || value.length > 100) throw new Error('Invalid label')
   return value
 }
-const unavailable = () => new ApiError(503, 'FORMS_UNAVAILABLE', 'No approved retail forms are available.')
-const badForm = (message) => new ApiError(400, 'INVALID_FORM', message)
-const notFound = () => new ApiError(404, 'RECORD_NOT_FOUND', 'The requested form or record was not found.')
+export const unavailable = () => new ApiError(503, 'FORMS_UNAVAILABLE', 'No approved retail forms are available.')
+export const badForm = (message) => new ApiError(400, 'INVALID_FORM', message)
+export const notFound = () => new ApiError(404, 'RECORD_NOT_FOUND', 'The requested form or record was not found.')
 
 function compileForm(raw) {
   const table = identifier(raw.schema) + '.' + identifier(raw.table)
@@ -59,7 +59,7 @@ function compileForm(raw) {
   }
 }
 
-async function loadForms(dataset, { formsPath: configPath, writeUrl: connectionString }) {
+export async function loadForms(dataset, { formsPath: configPath, writeUrl: connectionString }) {
   if (!dataset || !configPath || !connectionString) return null
   const pool = new pg.Pool({ connectionString, statement_timeout: 3500, connectionTimeoutMillis: 3000, max: 4 })
   pool.on('error', (error) => console.error('Retail form connection failed', error.code || error.name))
@@ -106,7 +106,7 @@ async function loadForms(dataset, { formsPath: configPath, writeUrl: connectionS
   }
 }
 
-async function optionsFor(pool, field) {
+export async function optionsFor(pool, field) {
   if (field.type !== 'reference') return field.options
   const { rows } = await pool.query(
     'SELECT ' + field.lookupKey + '::text AS value, ' + field.lookupLabel + '::text AS label FROM ' +
@@ -147,7 +147,7 @@ async function validate(client, form, input) {
   return values
 }
 
-async function save(pool, dataset, form, actor, body, id) {
+export async function save(pool, dataset, form, actor, body, id) {
   if (body?.dataset !== dataset.id || body?.configurationVersion !== dataset.version) {
     throw new ApiError(409, 'RETAIL_CONFIGURATION_CHANGED', 'The approved configuration changed. Reload the form.')
   }
@@ -193,51 +193,4 @@ async function save(pool, dataset, form, actor, body, id) {
   } finally {
     client.release()
   }
-}
-
-export async function registerRetailForms(app, { dataset, route, requireSession, requireAdmin, profile }) {
-  const active = await loadForms(dataset, profile)
-  const guard = [requireSession, requireAdmin, (_req, _res, next) => active ? next() : next(unavailable())]
-  function formFor(req) {
-    const form = active.forms.get(req.params.form)
-    if (!form) throw notFound()
-    return form
-  }
-  app.get('/api/retail/forms', ...guard, (_req, res) => res.json({
-    dataset, forms: Array.from(active.forms.values(), ({ id, label }) => ({ id, label })),
-  }))
-  app.get('/api/retail/forms/:form', ...guard, route(async (req, res) => {
-    const form = formFor(req)
-    const fields = await Promise.all(form.fields.map(async ({ name, label, type, required, maxLength, ...field }) => ({
-      name, label, type, required, maxLength, options: await optionsFor(active.pool, { ...field, type }),
-    })))
-    res.json({ fields })
-  }))
-  app.get('/api/retail/forms/:form/records/:id', ...guard, route(async (req, res) => {
-    const form = formFor(req)
-    const { rows: [record] } = await active.pool.query(
-      'SELECT ' + form.select + ' FROM ' + form.table + ' WHERE ' + form.key + '::text = $1', [req.params.id],
-    )
-    if (!record) throw notFound()
-    res.json({ record })
-  }))
-  app.post('/api/retail/forms/:form/records', ...guard, route(async (req, res) => {
-    res.status(201).json({ record: await save(active.pool, dataset, formFor(req), req.account, req.body) })
-  }))
-  app.put('/api/retail/forms/:form/records/:id', ...guard, route(async (req, res) => {
-    res.json({ record: await save(active.pool, dataset, formFor(req), req.account, req.body, req.params.id) })
-  }))
-  app.get('/api/retail/audit', ...guard, route(async (req, res) => {
-    const before = req.query.before ?? null
-    if (before !== null && (typeof before !== 'string' || !/^[1-9][0-9]{0,18}$/.test(before) ||
-        BigInt(before) > 9223372036854775807n)) throw badForm('Invalid audit cursor.')
-    const { rows } = await active.pool.query(
-      `SELECT id, actor_username AS "actorUsername", action, target_type AS "targetType", target_id AS "targetId",
-              occurred_at AS "occurredAt", old_values AS "oldValues", new_values AS "newValues"
-       FROM retail_audit.form_events WHERE dataset_id = $1 AND ($2::bigint IS NULL OR id < $2)
-       ORDER BY id DESC LIMIT 51`, [dataset.id, before],
-    )
-    res.json({ events: rows.slice(0, 50), nextCursor: rows.length > 50 ? rows[49].id : null })
-  }))
-  return active
 }

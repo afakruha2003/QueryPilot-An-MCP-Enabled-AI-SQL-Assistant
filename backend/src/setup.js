@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises'
-import { pool, transaction } from './db.js'
-import { hashPassword, isRecoveryEmail, readUsername } from './passwords.js'
+import { pool, transaction } from './config/database.js'
+import { hashPassword, isRecoveryEmail, readUsername } from './services/passwords.js'
 
 try {
   const username = readUsername(process.env.BOOTSTRAP_ADMIN_USERNAME)
   const passwordHash = await hashPassword(process.env.BOOTSTRAP_ADMIN_PASSWORD)
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase() || null
   if (email && !isRecoveryEmail(email)) throw new Error('Invalid recovery address')
-  const schema = await readFile(new URL('./accounts.sql', import.meta.url), 'utf8')
+  const schema = await readFile(new URL('./models/accounts.sql', import.meta.url), 'utf8')
   await transaction(async (client) => {
     await client.query(schema)
     const { rows: [account] } = await client.query(

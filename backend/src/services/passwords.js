@@ -1,12 +1,5 @@
 import bcrypt from 'bcryptjs'
-
-export class ApiError extends Error {
-  constructor(status, code, message) {
-    super(message)
-    this.status = status
-    this.code = code
-  }
-}
+import { ApiError } from '../middleware/api-error.js'
 
 export function readUsername(value) {
   const username = typeof value === 'string' ? value.trim().toLowerCase() : ''

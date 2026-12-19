@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
-import { ApiError } from './passwords.js'
+import { ApiError } from '../middleware/api-error.js'
 
 const labels = {
   invoice: 'Invoice #', date: 'Transaction date', product: 'Product description',
@@ -12,10 +12,10 @@ function quote(name) {
   return '"' + name + '"'
 }
 
-const unavailable = () => new ApiError(503, 'RETAIL_UNAVAILABLE', 'No approved retail dataset is available.')
+export const unavailable = () => new ApiError(503, 'RETAIL_UNAVAILABLE', 'No approved retail dataset is available.')
 const invalid = () => new ApiError(400, 'INVALID_RETAIL_FILTER', 'Check the retail filters and page number.')
 
-async function loadRetail({ browsePath: path, readUrl: connectionString }) {
+export async function loadRetail({ browsePath: path, readUrl: connectionString }) {
   if (!path || !connectionString) return null
   const retailPool = new pg.Pool({ connectionString, max: 4, connectionTimeoutMillis: 3000, statement_timeout: 3000 })
   retailPool.on('error', (error) => console.error('Retail read connection failed', error.code || error.name))
@@ -109,52 +109,37 @@ function csvCell(value) {
   return '"' + text.replaceAll('"', '""') + '"'
 }
 
-export async function registerRetail(app, { route, requireSession, profile }) {
-  const retail = await loadRetail(profile)
-  function activeRetail(req, _res, next) {
-    if (!retail) return next(unavailable())
-    if ((req.query.dataset !== undefined && req.query.dataset !== retail.dataset.id) ||
-        (req.query.version !== undefined && req.query.version !== retail.dataset.version)) {
-      return next(new ApiError(409, 'RETAIL_CONFIGURATION_CHANGED', 'The retail dataset changed. Refresh the page.'))
-    }
-    next()
+export async function listRecords(retail, query) {
+  const page = query.page ?? '1'
+  const size = query.size ?? '50'
+  if (typeof page !== 'string' || !/^[1-9][0-9]{0,3}$/.test(page) || !['50', '100', '250'].includes(size)) {
+    throw invalid()
   }
+  const filters = parseFilters(query, retail)
+  const rows = await readRows(retail, filters, Number(size) + 1, (Number(page) - 1) * Number(size))
+  return {
+    dataset: retail.dataset,
+    columns: retail.columns.map(({ field, label }) => ({ field, label })),
+    filters: filters.inputs,
+    page: Number(page),
+    rows: rows.slice(0, Number(size)),
+    hasNext: rows.length > Number(size),
+  }
+}
 
-  app.get('/api/retail/records', requireSession, activeRetail, route(async (req, res) => {
-    const page = req.query.page ?? '1'
-    const size = req.query.size ?? '50'
-    if (typeof page !== 'string' || !/^[1-9][0-9]{0,3}$/.test(page) || !['50', '100', '250'].includes(size)) {
-      throw invalid()
-    }
-    const filters = parseFilters(req.query, retail)
-    const rows = await readRows(retail, filters, Number(size) + 1, (Number(page) - 1) * Number(size))
-    res.json({
-      dataset: retail.dataset,
-      columns: retail.columns.map(({ field, label }) => ({ field, label })),
-      filters: filters.inputs,
-      page: Number(page),
-      rows: rows.slice(0, Number(size)),
-      hasNext: rows.length > Number(size),
-    })
-  }))
-
-  app.get('/api/retail/records.csv', requireSession, activeRetail, route(async (req, res) => {
-    const filters = parseFilters(req.query, retail)
-    const cap = 5000
-    const rows = await readRows(retail, filters, cap + 1, 0)
-    const generatedAt = new Date().toISOString()
-    const metadata = [retail.dataset.id, retail.dataset.version, generatedAt,
-      JSON.stringify(filters.inputs), rows.length > cap ? 'Limited to ' + cap + ' records' : 'Complete']
-    const lines = [
-      ['Dataset', 'Version', 'Generated at (UTC)', 'Applied filters', 'Export status',
-        ...retail.columns.map(({ label }) => label)],
-      ...(rows.length ? rows.slice(0, cap).map((row) => [
-        ...metadata, ...retail.columns.map(({ field }) => row[field]),
-      ]) : [[...metadata.slice(0, 4), 'No matching records', ...retail.columns.map(() => '')]]),
-    ]
-    res.attachment('retail-' + retail.dataset.id + '.csv')
-      .type('text/csv; charset=utf-8')
-      .send('\uFEFF' + lines.map((line) => line.map(csvCell).join(',')).join('\r\n') + '\r\n')
-  }))
-  return retail
+export async function exportRecords(retail, query) {
+  const filters = parseFilters(query, retail)
+  const cap = 5000
+  const rows = await readRows(retail, filters, cap + 1, 0)
+  const generatedAt = new Date().toISOString()
+  const metadata = [retail.dataset.id, retail.dataset.version, generatedAt,
+    JSON.stringify(filters.inputs), rows.length > cap ? 'Limited to ' + cap + ' records' : 'Complete']
+  const lines = [
+    ['Dataset', 'Version', 'Generated at (UTC)', 'Applied filters', 'Export status',
+      ...retail.columns.map(({ label }) => label)],
+    ...(rows.length ? rows.slice(0, cap).map((row) => [
+      ...metadata, ...retail.columns.map(({ field }) => row[field]),
+    ]) : [[...metadata.slice(0, 4), 'No matching records', ...retail.columns.map(() => '')]]),
+  ]
+  return '\uFEFF' + lines.map((line) => line.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }

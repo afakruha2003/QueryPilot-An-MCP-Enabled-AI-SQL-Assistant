@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import express from 'express'
-import { registerRetail } from './retail.js'
-import { registerRetailForms } from './retail-forms.js'
-import { registerDashboard } from './dashboard.js'
-import { registerAssistant } from './modules/assistant/routes.js'
+import { registerRetail } from '../routes/retail.js'
+import { registerRetailForms } from '../routes/retail-forms.js'
+import { registerDashboard } from '../routes/dashboard.js'
+import { registerAssistant } from '../routes/assistant.js'
 
 async function buildSnapshot(profile, middleware, strict) {
   const router = express.Router()
