@@ -68,11 +68,12 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
 
       if (requestRef.current !== controller) return
 
+      const labels = new Map((result.labels ?? []).map(({ column, label }) => [column, label]))
       const lines = result.type === 'clarification'
         ? [result.message]
         : result.rows.map((row) =>
             result.columns.map((column) =>
-              `${column.replaceAll('_', ' ')}: ${row[column] ?? 'Unavailable'}`,
+              `${labels.get(column) ?? column.replaceAll('_', ' ')}: ${row[column] ?? 'Unavailable'}`,
             ).join(' · '),
           )
 
@@ -81,7 +82,7 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
 
       setMessages((current) => [
         ...current,
-        { role: 'assistant', text: lines.join('\n') },
+        { role: 'assistant', text: lines.join('\n'), language: result.language },
       ])
     } catch (error) {
       if (requestRef.current !== controller || controller.signal.aborted) return
@@ -216,7 +217,7 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
                       <span className="message-author">
                         {message.role === 'user' ? 'You' : 'AI Assistant'}
                       </span>
-                      <p>{message.text}</p>
+                      <p dir="auto" lang={message.language}>{message.text}</p>
                     </div>
                   </article>
                 ))}

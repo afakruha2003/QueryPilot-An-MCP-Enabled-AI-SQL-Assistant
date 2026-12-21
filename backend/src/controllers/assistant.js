@@ -3,7 +3,7 @@ import { connectDatabaseMcp } from '../../../mcp-server/src/client.js'
 import { isMappingApproved, loadMapping } from '../../../mcp-server/src/mapping.js'
 import { ApiError } from '../middleware/api-error.js'
 import { executeAssistantQuery, prepareAssistantQuestion } from '../services/assistant/assistant.js'
-import { generateRetailSql } from '../services/assistant/query-planner.js'
+import { generateRetailResponsePlan } from '../services/assistant/query-planner.js'
 
 const mcpDirectory = fileURLToPath(new URL('../../../mcp-server/', import.meta.url))
 
@@ -41,25 +41,21 @@ export async function answer(req, res, profile) {
 
   try {
     const prepared = await prepareAssistantQuestion(question, client)
-    const sql = await generateRetailSql(prepared, mapping)
+    const plan = await generateRetailResponsePlan(prepared, mapping)
 
-    if (sql === 'DATA_UNAVAILABLE') {
+    if (plan.kind !== 'query') {
       return res.json({
         type: 'clarification',
-        message: 'The current retail dataset does not contain the information needed to answer this question.',
+        message: plan.message,
+        language: plan.language,
       })
     }
 
-    if (sql === 'CLARIFICATION_NEEDED') {
-      return res.json({
-        type: 'clarification',
-        message: 'Please clarify which retail metric or period you mean.',
-      })
-    }
-
-    const result = await executeAssistantQuery(prepared, sql, client)
+    const result = await executeAssistantQuery(prepared, plan.sql, client)
     res.json({
       type: 'result',
+      language: plan.language,
+      labels: plan.labels.filter(({ column }) => result.columns.includes(column)),
       columns: result.columns,
       rows: result.rows,
       truncated: result.truncated || result.hasMore,
