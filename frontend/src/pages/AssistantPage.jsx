@@ -3,8 +3,8 @@ import { api } from '../api.js'
 
 const quickQuestions = [
   {
-    question: 'What were net sales last month?',
-    description: 'Gross Sales minus Returns',
+    question: 'How much sales tax was collected in the United Kingdom in November 2011?',
+    description: 'Sales tax is not tracked in the Online Retail dataset',
   },
   {
     question: 'Which products had the highest sales?',
@@ -21,6 +21,22 @@ const quickQuestions = [
   {
     question: 'What were net sales in November 2011?',
     description: 'Verified example from the Online Retail dataset',
+  },
+  {
+    question: 'كم كان صافي المبيعات في نوفمبر 2011؟',
+    description: 'صافي المبيعات خلال شهر محدّد',
+  },
+  {
+    question: "Kasım 2011'de net satışlar ne kadardı?",
+    description: 'Belirli bir ayın net satışları',
+  },
+  {
+    question: 'Wie hoch war der Nettoumsatz im November 2011?',
+    description: 'Nettoumsatz für einen bestimmten Monat',
+  },
+  {
+    question: 'As of December 1, 2011, what were net sales last month?',
+    description: 'Net sales for November 2011 using a reference date',
   },
 ]
 
@@ -280,8 +296,8 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
                   onClick={() => sendQuestion(prompt)}
                 >
                   <span className="quick-question-copy">
-                    <strong>{prompt}</strong>
-                    <small>{description}</small>
+                    <strong dir="auto">{prompt}</strong>
+                    <small dir="auto">{description}</small>
                   </span>
                   <span className="quick-question-arrow" aria-hidden="true">
                     ↗
