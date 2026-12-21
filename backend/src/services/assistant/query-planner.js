@@ -7,6 +7,7 @@ function buildRetailPrompt(preparedQuestion, mapping, outputInstructions) {
   )?.columns ?? []
   const context = {
     question: preparedQuestion.question,
+    previousQuestion: preparedQuestion.previousQuestion || undefined,
     taxAvailabilityGuide: mapping.businessConcepts?.some(
       ({ name, requirement }) => name === 'tax' && requirement === 'unavailable',
     )
@@ -32,6 +33,11 @@ function buildRetailPrompt(preparedQuestion, mapping, outputInstructions) {
     syntheticShippingGuide: mapping.datasetId === 'synthetic-retail-demo'
       ? 'Eligible gross sales across all products include paid shipping fees. With no requested date range, sum gross across the entire dataset. Apply merchandise_ranking_eligible only for merchandise rankings or explicit merchandise-only requests. For shipping fee revenue, sum gross for paid rows where product_identifier is SKU-SHIP.'
       : undefined,
+    monthlySalesGuide: mapping.approvedObjects.some(({ columns }) =>
+      ['date', 'gross', 'sale_id'].every((column) => columns.includes(column)),
+    )
+      ? "For sales grouped by calendar month, use date_trunc('month', date)::date::text AS month from the approved analytics view. Return the month key as YYYY-MM-DD text. Group and sort by month. Do not use to_char for formatting."
+      : undefined,
     eligibleInvoiceLinesGuide: analyticsColumns.includes('sale_id')
       ? 'For eligible or paid sales invoice lines, use COUNT(*) where sale_id IS NOT NULL. An invoice line is a row, so do not count distinct orders.'
       : undefined,
@@ -56,6 +62,7 @@ function buildRetailPrompt(preparedQuestion, mapping, outputInstructions) {
   return [
     'Convert the retail question below into one PostgreSQL SELECT statement.',
     'Use only the listed views and columns and the supplied metric definitions.',
+    'Use previousQuestion only to resolve an explicit reference in the current question, such as those sales. For standalone questions, use only the current question. Use the current question language for the response.',
     'Give every calculated output column a descriptive SQL alias, such as net_sales, gross_sales, or total_orders.',
     'If the question is clear but cannot be answered from the supplied data, return DATA_UNAVAILABLE.',
     'If you need clarification to choose the metric or period, return CLARIFICATION_NEEDED.',

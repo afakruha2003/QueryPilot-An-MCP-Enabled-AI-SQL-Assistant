@@ -12,6 +12,14 @@ export async function answer(req, res, profile) {
     ? req.body.question.trim()
     : ''
 
+  const previousQuestion = typeof req.body?.previousQuestion === 'string'
+    ? req.body.previousQuestion.trim()
+    : ''
+
+  if (previousQuestion.length > 1000) {
+    throw new ApiError(400, 'INVALID_QUESTION', 'Previous question must be at most 1,000 characters.')
+  }
+
   if (!question || question.length > 1000) {
     throw new ApiError(400, 'INVALID_QUESTION', 'Enter a question of up to 1,000 characters.')
   }
@@ -41,7 +49,7 @@ export async function answer(req, res, profile) {
 
   try {
     const prepared = await prepareAssistantQuestion(question, client)
-    const plan = await generateRetailResponsePlan(prepared, mapping)
+    const plan = await generateRetailResponsePlan({ ...prepared, previousQuestion }, mapping)
 
     if (plan.kind !== 'query') {
       return res.json({

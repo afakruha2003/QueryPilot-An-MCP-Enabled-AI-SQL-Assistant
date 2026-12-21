@@ -30,6 +30,7 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
   const [messages, setMessages] = useState([])
   const conversationRef = useRef(null)
   const requestRef = useRef(null)
+  const lastAnsweredQuestionRef = useRef('')
 
   useEffect(() => () => requestRef.current?.abort(), [])
 
@@ -62,11 +63,13 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
     try {
       const result = await api('/retail/assistant', {
         method: 'POST',
-        body: { question: text },
+        body: { question: text, previousQuestion: lastAnsweredQuestionRef.current || undefined },
         signal: controller.signal,
       })
 
       if (requestRef.current !== controller) return
+
+      if (result.type === 'result') lastAnsweredQuestionRef.current = text
 
       const labels = new Map((result.labels ?? []).map(({ column, label }) => [column, label]))
       const lines = result.type === 'clarification'
@@ -106,6 +109,7 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
   const clearConversation = () => {
     requestRef.current?.abort()
     requestRef.current = null
+    lastAnsweredQuestionRef.current = ''
     setMessages([])
     setQuestion('')
   }
