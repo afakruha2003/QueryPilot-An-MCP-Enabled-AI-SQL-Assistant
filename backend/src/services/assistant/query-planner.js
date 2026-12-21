@@ -27,6 +27,9 @@ function buildRetailPrompt(preparedQuestion, mapping, outputInstructions) {
           paidQuantity: 'Most units and highest paid quantity explicitly request a quantity ranking. For merchandise, restrict to paid, merchandise-ranking-eligible rows. Group by product_identifier and order by SUM(merchandise_units) descending. Return the product identifier and units.',
           customerIdentity: 'Synthetic Retail has no customer identity records. Questions about who bought an item require an unavailable response explaining that buyer identity is absent.',
           shippingDestination: 'The country column is the order market. A separate shipping destination or address is unavailable. If asked for a shipping destination, explain this distinction in an unavailable response.',
+          postedCreditAmount: 'Posted financial credit total means the monetary amount. Sum returns across posted credit rows, including rows with null sale_id. Use the number of distinct return_id values only when the user asks how many transactions.',
+          physicalRestocking: 'This dataset tracks financial credits only. Physical items returned to inventory or restocked are unavailable. A financial credit amount is not an item count.',
+          profit: 'Profit after costs cannot be calculated from Synthetic Retail. Cost of goods and operating expenses are unavailable. Net sales after credits is a separate metric.',
           postedCreditTransactions: 'Posted credit transactions are mapped financial reversal invoices. Count distinct non-null return_id values in the analytics view. Do not filter by sale_id or count credit lines.',
         }
       : undefined,
