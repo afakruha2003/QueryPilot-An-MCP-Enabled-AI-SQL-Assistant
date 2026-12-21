@@ -99,7 +99,7 @@ export function createMcpServer({ runtime, maxPageSize, maxResultRows }) {
     description: 'Return the active mapping version and its explicitly approved or pending business definitions.',
     inputSchema: z.object({}),
     outputSchema: z.object({ datasetId: z.string(), mappingVersion: z.string(), approvalStatus: z.enum(['draft', 'approved', 'development-approved']), queryableObjectsStatus: z.enum(['draft', 'approved']),
-      entities: z.array(z.object({ name: z.string(), source: z.string(), grain: z.string(), fields: z.array(z.string()) })),
+      entities: z.array(z.object({ name: z.string(), source: z.string(), grain: z.string(), fields: z.array(z.string()), identifierField: z.string().optional() })),
       businessMetrics: z.array(z.object({ name: z.string(), status: z.enum(['approved', 'development-approved', 'pending-business-approval', 'unavailable']), definition: z.string().nullable() })),
       decisionState: z.object({ developmentRules: z.literal('approved'), formalStakeholderApproval: z.enum(['pending', 'approved']) }).optional(),
       businessConcepts: z.array(z.object({ name: z.string(), requirement: z.enum(['required', 'optional', 'unavailable']), source: z.string().nullable(), definition: z.string() })).optional(),

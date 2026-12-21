@@ -3,7 +3,7 @@ import { connectDatabaseMcp } from '../../../mcp-server/src/client.js'
 import { isMappingApproved, loadMapping } from '../../../mcp-server/src/mapping.js'
 import { ApiError } from '../middleware/api-error.js'
 import { executeAssistantQuery, prepareAssistantQuestion } from '../services/assistant/assistant.js'
-import { generateRetailSql } from '../services/assistant/query-planner.js'
+import { generateRetailResponsePlan } from '../services/assistant/query-planner.js'
 
 const mcpDirectory = fileURLToPath(new URL('../../../mcp-server/', import.meta.url))
 
@@ -11,6 +11,14 @@ export async function answer(req, res, profile) {
   const question = typeof req.body?.question === 'string'
     ? req.body.question.trim()
     : ''
+
+  const previousQuestion = typeof req.body?.previousQuestion === 'string'
+    ? req.body.previousQuestion.trim()
+    : ''
+
+  if (previousQuestion.length > 1000) {
+    throw new ApiError(400, 'INVALID_QUESTION', 'Previous question must be at most 1,000 characters.')
+  }
 
   if (!question || question.length > 1000) {
     throw new ApiError(400, 'INVALID_QUESTION', 'Enter a question of up to 1,000 characters.')
@@ -41,25 +49,21 @@ export async function answer(req, res, profile) {
 
   try {
     const prepared = await prepareAssistantQuestion(question, client)
-    const sql = await generateRetailSql(prepared, mapping)
+    const plan = await generateRetailResponsePlan({ ...prepared, previousQuestion }, mapping)
 
-    if (sql === 'DATA_UNAVAILABLE') {
+    if (plan.kind !== 'query') {
       return res.json({
         type: 'clarification',
-        message: 'The current retail dataset does not contain the information needed to answer this question.',
+        message: plan.message,
+        language: plan.language,
       })
     }
 
-    if (sql === 'CLARIFICATION_NEEDED') {
-      return res.json({
-        type: 'clarification',
-        message: 'Please clarify which retail metric or period you mean.',
-      })
-    }
-
-    const result = await executeAssistantQuery(prepared, sql, client)
+    const result = await executeAssistantQuery(prepared, plan.sql, client)
     res.json({
       type: 'result',
+      language: plan.language,
+      labels: plan.labels.filter(({ column }) => result.columns.includes(column)),
       columns: result.columns,
       rows: result.rows,
       truncated: result.truncated || result.hasMore,
