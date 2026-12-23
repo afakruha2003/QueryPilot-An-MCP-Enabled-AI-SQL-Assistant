@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
+import AssistantReply, { assistantCopy, assistantError, questionLanguage } from '../components/AssistantReply.jsx'
 
 const quickQuestions = [
   {
@@ -41,89 +42,91 @@ const quickQuestions = [
 ]
 
 export default function AssistantPage({ darkMode, onToggleTheme, user }) {
-
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState([])
   const conversationRef = useRef(null)
   const requestRef = useRef(null)
+  const nextReplyId = useRef(0)
   const lastAnsweredQuestionRef = useRef('')
+  const pendingReply = messages.at(-1)
+  const pending = pendingReply?.status === 'pending'
+  const stopLabel = pending ? assistantCopy(pendingReply.language).stop : undefined
 
-  useEffect(() => () => requestRef.current?.abort(), [])
+  useEffect(() => () => requestRef.current?.controller.abort(), [])
 
   useEffect(() => {
     const conversation = conversationRef.current
-
-    if (conversation) {
-      conversation.scrollTop = conversation.scrollHeight
-    }
+    if (conversation) conversation.scrollTop = conversation.scrollHeight
   }, [messages])
 
-    const sendQuestion = async (value) => {
-    const text = value.trim()
-    if (!text || requestRef.current) return
+  const updateReply = (replyId, update) => {
+    setMessages((current) => current.map((message) =>
+      message.id === replyId ? { ...message, ...update } : message,
+    ))
+  }
 
-    setMessages((current) => [...current, { role: 'user', text }])
-    setQuestion('')
-
-    if (!user) {
-      setMessages((current) => [
-        ...current,
-        { role: 'assistant', text: 'Sign in to query retail data.' },
-      ])
-      return
-    }
-
+  const requestAnswer = async (request, replyId) => {
     const controller = new AbortController()
-    requestRef.current = controller
+    const active = { controller, replyId }
+    requestRef.current = active
+    updateReply(replyId, { status: 'pending', errorKind: undefined, referenceId: undefined })
 
     try {
       const result = await api('/retail/assistant', {
         method: 'POST',
-        body: { question: text, previousQuestion: lastAnsweredQuestionRef.current || undefined },
+        body: request,
         signal: controller.signal,
       })
 
-      if (requestRef.current !== controller) return
-
-      if (result.type === 'result') lastAnsweredQuestionRef.current = text
-
-      const labels = new Map((result.labels ?? []).map(({ column, label }) => [column, label]))
-      const lines = result.type === 'clarification'
-        ? [result.message]
-        : result.rows.map((row) =>
-            result.columns.map((column) =>
-              `${labels.get(column) ?? column.replaceAll('_', ' ')}: ${row[column] ?? 'Unavailable'}`,
-            ).join(' · '),
-          )
-
-      if (lines.length === 0) lines.push('No matching results.')
-      if (result.truncated) lines.push('Showing only the first page of results.')
-
-      setMessages((current) => [
-        ...current,
-        { role: 'assistant', text: lines.join('\n'), language: result.language },
-      ])
+      if (requestRef.current !== active) return
+      if (result?.type === 'clarification' && typeof result.message === 'string') {
+        updateReply(replyId, { status: 'message', text: result.message, language: result.language ?? questionLanguage(request.question) })
+      } else if (result?.type === 'result' && Array.isArray(result.rows) && Array.isArray(result.columns)) {
+        lastAnsweredQuestionRef.current = request.question
+        updateReply(replyId, { status: 'result', result, language: result.language ?? questionLanguage(request.question) })
+      } else {
+        throw new SyntaxError('Unexpected assistant response.')
+      }
     } catch (error) {
-      if (requestRef.current !== controller || controller.signal.aborted) return
-
-      setMessages((current) => [
-        ...current,
-        {
-          role: 'assistant',
-          text: error instanceof SyntaxError
-            ? 'The assistant received an unexpected response. Please try again.'
-            : error.referenceId
-              ? `The assistant could not complete the request. Reference: ${error.referenceId}`
-              : error.message,
-        },
-      ])
+      if (requestRef.current !== active || controller.signal.aborted) return
+      updateReply(replyId, { status: 'error', errorKind: assistantError(error), referenceId: error.referenceId })
     } finally {
-      if (requestRef.current === controller) requestRef.current = null
+      if (requestRef.current === active) requestRef.current = null
     }
   }
 
+  const sendQuestion = (value) => {
+    const text = value.trim()
+    if (!text || requestRef.current) return
+
+    const id = ++nextReplyId.current
+    const language = questionLanguage(text)
+    const request = { question: text, previousQuestion: lastAnsweredQuestionRef.current || undefined }
+    setMessages((current) => [
+      ...current,
+      { role: 'user', text, language },
+      { id, role: 'assistant', status: user ? 'pending' : 'message', request, language },
+    ])
+    setQuestion('')
+    if (user) void requestAnswer(request, id)
+  }
+
+  const stopResponse = (event) => {
+    event.preventDefault()
+    const active = requestRef.current
+    if (!active) return
+    requestRef.current = null
+    active.controller.abort()
+    updateReply(active.replyId, { status: 'stopped' })
+  }
+
+  const retryReply = (message) => {
+    if (!user || requestRef.current) return
+    void requestAnswer(message.request, message.id)
+  }
+
   const clearConversation = () => {
-    requestRef.current?.abort()
+    requestRef.current?.controller.abort()
     requestRef.current = null
     lastAnsweredQuestionRef.current = ''
     setMessages([])
@@ -133,6 +136,10 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
   const submitQuestion = (event) => {
     event.preventDefault()
     sendQuestion(question)
+  }
+
+  function messageDirection(language) {
+    return /^(ar|fa|he|ur|ps|yi)(-|$)/i.test(language ?? '') ? 'rtl' : 'auto'
   }
 
   return (
@@ -153,7 +160,7 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
               {!user && (
                 <span className="assistant-ready-pill">
                  <span className="status-dot" /> Preview mode
-                </span>  
+                </span>
               )}
             </div>
 
@@ -233,11 +240,17 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
                         ✳
                       </span>
                     )}
-                    <div className="message-bubble">
-                      <span className="message-author">
+                    <div className="message-bubble" dir={messageDirection(message.language)} lang={message.language}>
+                      <span className="message-author" lang="en" dir="ltr">
                         {message.role === 'user' ? 'You' : 'AI Assistant'}
                       </span>
-                      <p dir="auto" lang={message.language}>{message.text}</p>
+                      {message.role === 'user' ? <p dir="auto">{message.text}</p> : (
+                        <AssistantReply
+                          message={message}
+                          canRetry={index === messages.length - 1 && Boolean(user)}
+                          onRetry={() => retryReply(message)}
+                        />
+                      )}
                     </div>
                   </article>
                 ))}
@@ -251,6 +264,7 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
             </label>
             <textarea
               id="assistant-question"
+              dir="auto"
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
               onKeyDown={(event) => {
@@ -267,11 +281,14 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
                 Read-only analysis · SQL hidden · Shift + Enter for a new line
               </span>
               <button
-                className="button button-primary"
-                type="submit"
-                disabled={!question.trim()}
+                className={pending ? 'button assistant-stop-button' : 'button button-primary'}
+                type={pending ? 'button' : 'submit'}
+                onClick={pending ? stopResponse : undefined}
+                disabled={!pending && !question.trim()}
+                aria-label={stopLabel}
+                title={stopLabel}
               >
-                Send &nbsp; ↗
+                {!pending && <>Send &nbsp; ↗</>}
               </button>
             </div>
           </form>
@@ -294,6 +311,7 @@ export default function AssistantPage({ darkMode, onToggleTheme, user }) {
                   key={prompt}
                   className="quick-question"
                   onClick={() => sendQuestion(prompt)}
+                  disabled={pending}
                 >
                   <span className="quick-question-copy">
                     <strong dir="auto">{prompt}</strong>
