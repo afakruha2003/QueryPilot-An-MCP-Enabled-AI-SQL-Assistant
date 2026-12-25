@@ -2,6 +2,9 @@
   "name": "querypilot",
   "private": true,
   "version": "0.1.0",
+  "engines": {
+    "node": ">=22"
+  },
   "workspaces": [
     "frontend",
     "backend"
@@ -9,6 +12,8 @@
   "scripts": {
     "dev:frontend": "npm run dev --workspace frontend",
     "build": "npm run build --workspace frontend",
+    "build:azure": "npm ci --prefix mcp-server --omit=dev",
+    "start": "node backend/src/server.js",
     "dev:backend": "node --env-file=.env --watch backend/src/server.js",
     "setup:backend": "node --env-file=.env backend/src/setup.js",
     "test:backend": "node --env-file=.env backend/src/smoke-test.js"
