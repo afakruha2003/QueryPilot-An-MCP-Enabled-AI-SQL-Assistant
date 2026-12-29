@@ -55,6 +55,9 @@ test('synthetic alternate-schema MCP tool contract and exact references', {
     assert.equal(mapping.currency.code, 'CAD')
     assert.equal(mapping.timestampSemantics.timeZone, 'UTC')
     assert.equal(mapping.businessMetrics.find(({ name }) => name === 'discount').status, 'unavailable')
+    const returns = mapping.businessMetrics.find(({ name }) => name === 'returns')
+    assert.equal(returns.nullAggregation, 'zero')
+    assert.match(returns.nullSemantics, /absence of a credit is not unknown/i)
 
     const metrics = (await query(`SELECT count(sale_id)::text AS eligible_lines,
       sum(sale_units)::text AS units, sum(gross)::text AS gross,
