@@ -6,6 +6,7 @@ import { registerRetail } from '../routes/retail.js'
 import { registerRetailForms } from '../routes/retail-forms.js'
 import { registerDashboard } from '../routes/dashboard.js'
 import { registerAssistant } from '../routes/assistant.js'
+import { invalidateDashboardCache } from './dashboard.js'
 
 async function buildSnapshot(profile, middleware, strict) {
   const router = express.Router()
@@ -21,10 +22,13 @@ async function buildSnapshot(profile, middleware, strict) {
     const retail = await registerRetail(router, { ...middleware, profile })
     if (retail) resources.push(retail.retailPool)
     if (strict && !retail) throw new Error('Browse configuration did not validate')
-    const forms = await registerRetailForms(router, { ...middleware, profile, dataset: retail?.dataset })
+    const dashboard = await registerDashboard(router, { ...middleware, profile, retail })
+    const forms = await registerRetailForms(router, {
+      ...middleware, profile, dataset: retail?.dataset,
+      onSaved: () => invalidateDashboardCache(dashboard),
+    })
     if (forms) resources.push(forms.pool)
     if (strict && profile.formsPath && !forms) throw new Error('Configured forms did not validate')
-    const dashboard = await registerDashboard(router, { ...middleware, profile, retail })
     registerAssistant(router, { ...middleware, profile })
     if (strict && profile.analyticsPath && !dashboard) throw new Error('Configured analytics did not validate')
     if (strict && (profile.datasetId !== retail.dataset.id || profile.version !== retail.dataset.version)) {
