@@ -41,12 +41,32 @@
     { "name": "paid_sales_units", "status": "development-approved", "definition": "Sum of units for paid sales lines, including service units." },
     { "name": "total_orders", "status": "development-approved", "definition": "Distinct paid order_key values represented by sale lines." },
     { "name": "average_order_value", "status": "development-approved", "definition": "Paid gross sales divided by distinct paid orders; display rounding is two decimals." },
-    { "name": "returns", "status": "development-approved", "definition": "Sum of units_credited × unit_amount for posted credit note lines; represents financial credits only." },
+    { "name": "returns", "status": "development-approved", "definition": "Sum of units_credited × unit_amount for posted credit note lines; represents financial credits only.", "nullAggregation": "zero", "nullSemantics": "A sales line without an associated posted credit contributes zero credit; absence of a credit is not unknown." },
     { "name": "return_transactions", "status": "development-approved", "definition": "Distinct posted credit_key values with at least one credit line." },
     { "name": "net_sales", "status": "development-approved", "definition": "Paid gross sales less posted financial credit magnitudes." },
     { "name": "discount", "status": "unavailable", "definition": null },
     { "name": "tax", "status": "unavailable", "definition": null }
   ],
+  "dashboardAdapter": {
+    "existingView": true,
+    "schema": "shop_demo",
+    "view": "sales_analytics_v1",
+    "productLabelView": "product_directory_v1",
+    "currency": "CAD",
+    "productRanking": "gross",
+    "columns": {
+      "gross": "gross",
+      "saleId": "sale_id",
+      "returns": "returns",
+      "returnId": "return_id",
+      "date": "date",
+      "country": "country",
+      "product": "product",
+      "saleUnits": "sale_units",
+      "productIdentifier": "product_identifier",
+      "merchandiseRankingEligible": "merchandise_ranking_eligible"
+    }
+  },
   "supportedFilters": [
     { "name": "date", "status": "supported", "sourceColumn": "date", "semantics": "Inclusive UTC calendar date range over order and posted credit dates." },
     { "name": "country", "status": "supported", "sourceColumn": "country", "semantics": "Exact country name from the order's market, case-insensitive matching may be applied by the query." },
