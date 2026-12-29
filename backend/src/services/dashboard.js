@@ -8,6 +8,21 @@ const metrics = {
   totalOrders: 'Total orders', returnTransactions: 'Return transactions', averageOrderValue: 'Average order value',
 }
 
+const dashboardCaches = new WeakMap()
+const DASHBOARD_CACHE_TTL_MS = 5000
+const DASHBOARD_CACHE_MAX_ENTRIES = 64
+const DASHBOARD_MAX_INFLIGHT_KEYS = 64
+
+export function invalidateDashboardCache(dashboard) {
+  if (!dashboard) return
+  const cache = dashboardCaches.get(dashboard)
+  if (cache) {
+    cache.values.clear()
+    cache.inflight.clear()
+    cache.generation += 1
+  }
+}
+
 function identifier(value) {
   if (typeof value !== 'string' || !identifierPattern.test(value)) throw new Error('Invalid analytics identifier')
   return '"' + value + '"'
@@ -82,7 +97,12 @@ export async function loadDashboard(retail, { analyticsPath }) {
         !productRankings.some(({ id }) => id === config.defaultProductRanking)) {
       throw new Error('Default product ranking is not configured')
     }
-    return { ...retail, fields, projection: projection.join(', '), analyticsRelation: relation,
+    const nullPolicies = config.nullPolicies === undefined ? {} : config.nullPolicies
+    if (!nullPolicies || typeof nullPolicies !== 'object' || Array.isArray(nullPolicies) ||
+        Object.entries(nullPolicies).some(([key, policy]) => !['returns'].includes(key) || !['zero', 'unknown'].includes(policy))) {
+      throw new Error('Invalid analytics null policies')
+    }
+    return { ...retail, fields, nullPolicies, projection: projection.join(', '), analyticsRelation: relation,
       currency: config.currency, ranking: config.productRanking, productLabels, productRankings,
       defaultProductRanking: config.defaultProductRanking }
   } catch (error) {
@@ -122,11 +142,13 @@ function dashboardFilters(query, dashboard) {
   return { filters, values, where: conditions.length ? ' WHERE ' + conditions.join(' AND ') : '' }
 }
 
-function sum(field) {
-  return 'CASE WHEN COUNT(*) = COUNT(' + field + ') THEN COALESCE(SUM(' + field + '),0) END'
+function sum(field, nullPolicy = 'unknown') {
+  return nullPolicy === 'zero'
+    ? 'COALESCE(SUM(' + field + '),0)'
+    : 'CASE WHEN COUNT(*) = COUNT(' + field + ') THEN COALESCE(SUM(' + field + '),0) END'
 }
 
-export async function queryDashboard(dashboard, query) {
+async function queryDashboardUncached(dashboard, query) {
   if (!dashboard) throw new ApiError(503, 'DASHBOARD_UNAVAILABLE', 'No approved analytics mapping is available.')
   const { dataset, fields, currency, ranking } = dashboard
   if ((query.dataset !== undefined && query.dataset !== dataset.id) ||
@@ -145,7 +167,7 @@ export async function queryDashboard(dashboard, query) {
   const { filters, values, where } = dashboardFilters(query, dashboard)
   const filtered = 'WITH filtered AS (SELECT ' + dashboard.projection + ' FROM ' + dashboard.analyticsRelation + where + ') '
   const gross = sum('gross')
-  const returns = fields.returns ? sum('returns') : 'NULL::numeric'
+  const returns = fields.returns ? sum('returns', dashboard.nullPolicies?.returns) : 'NULL::numeric'
   const orderCount = 'COUNT(DISTINCT "saleId")'
   const client = await dashboard.retailPool.connect()
   try {
@@ -212,6 +234,41 @@ export async function queryDashboard(dashboard, query) {
   } finally {
     client.release()
   }
+}
+
+export async function queryDashboard(dashboard, query) {
+  if (!dashboard) return queryDashboardUncached(dashboard, query)
+  const key = JSON.stringify([
+    dashboard.dataset.id, dashboard.dataset.version, dashboard.analyticsRelation,
+    dashboard.currency, query.dataset ?? null, query.version ?? null, query.from ?? null,
+    query.to ?? null, query.country ?? null, query.product ?? null, query.ranking ?? null,
+  ])
+  let cache = dashboardCaches.get(dashboard)
+  if (!cache) {
+    cache = { values: new Map(), inflight: new Map(), generation: 0 }
+    dashboardCaches.set(dashboard, cache)
+  }
+  const now = Date.now()
+  const entry = cache.values.get(key)
+  if (entry && entry.expiresAt > now) return entry.value
+  if (entry) cache.values.delete(key)
+  if (cache.inflight.has(key)) return cache.inflight.get(key)
+  if (cache.inflight.size >= DASHBOARD_MAX_INFLIGHT_KEYS) {
+    throw new ApiError(503, 'DASHBOARD_BUSY', 'The dashboard is handling many distinct requests. Try again shortly.')
+  }
+  const generation = cache.generation
+  let pending
+  pending = queryDashboardUncached(dashboard, query).then((value) => {
+    if (cache.generation === generation) {
+      cache.values.set(key, { value, expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS })
+      while (cache.values.size > DASHBOARD_CACHE_MAX_ENTRIES) cache.values.delete(cache.values.keys().next().value)
+    }
+    return value
+  }).finally(() => {
+    if (cache.inflight.get(key) === pending) cache.inflight.delete(key)
+  })
+  cache.inflight.set(key, pending)
+  return pending
 }
 
 export async function queryFilterOptions(dashboard, query) {
