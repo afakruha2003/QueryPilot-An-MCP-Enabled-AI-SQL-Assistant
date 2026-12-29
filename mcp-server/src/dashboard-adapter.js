@@ -7,6 +7,38 @@ export function createDashboardAdapter(mapping) {
   validateMapping(mapping)
   const model = mapping.dashboardAdapter
   if (!model) throw new Error('The mapping does not define a Dashboard adapter.')
+  if (model.existingView === true) {
+    const rankingField = (metric) => metric === 'gross_sales' ? 'gross' :
+      metric === 'paid_sales_units' ? 'saleUnits' : null
+    const productRankings = (mapping.productRankings || []).map(({ name, metric }) => {
+      const field = rankingField(metric)
+      if (!field) throw new Error(`The Dashboard adapter does not support ranking metric ${metric}.`)
+      return { id: name, field }
+    })
+    const defaultProductRanking = productRankings.find(({ field }) => field === model.productRanking)?.id
+    const nullPolicy = mapping.businessMetrics.find((metric) => metric.name === 'returns')?.nullAggregation
+    return {
+      sql: null,
+      labelsSql: null,
+      config: {
+        datasetId: mapping.datasetId,
+        version: mapping.version,
+        schema: model.schema,
+        view: model.view,
+        currency: model.currency,
+        productRanking: model.productRanking,
+        ...(defaultProductRanking ? { defaultProductRanking } : {}),
+        productRankings,
+        columns: model.columns,
+        ...(nullPolicy ? { nullPolicies: { returns: nullPolicy } } : {}),
+        ...(model.productLabelView ? { productLabels: {
+          schema: model.schema,
+          view: model.productLabelView,
+          columns: { productIdentifier: 'product_identifier', displayLabel: 'display_label' },
+        } } : {}),
+      },
+    }
+  }
   const s = model.source
   const relation = (schema, table) => `${quote(schema)}.${quote(table)}`
   const col = (alias, name) => `${alias}.${quote(name)}`
@@ -80,6 +112,9 @@ ${labelsInAnalytics ? `JOIN ${labelsView} AS labels ON labels.product_identifier
       merchandiseRankingEligible: 'merchandise_ranking_eligible',
       ...(reversal ? { returns: 'returns', returnId: 'return_id' } : {}),
     },
+    ...(mapping.businessMetrics.some((metric) => metric.name === 'returns' && metric.nullAggregation)
+      ? { nullPolicies: { returns: mapping.businessMetrics.find((metric) => metric.name === 'returns').nullAggregation } }
+      : {}),
     ...(labelMap ? { productLabels: {
       schema: model.schema,
       view: model.productLabelView,
