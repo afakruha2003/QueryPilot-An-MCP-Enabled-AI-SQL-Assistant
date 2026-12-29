@@ -52,7 +52,7 @@ WITH sale_facts AS (
          CASE WHEN o.payment_state = 'paid' THEN (l.units * l.unit_amount)::numeric(14,2)
               ELSE 0::numeric(14,2) END AS gross,
          CASE WHEN o.payment_state = 'paid' THEN o.order_key END AS sale_id,
-         NULL::numeric(14,2) AS returns,
+         0::numeric(14,2) AS returns,
          NULL::text AS return_id,
          (o.placed_at AT TIME ZONE 'UTC')::date AS date,
          m.country_name AS country,
