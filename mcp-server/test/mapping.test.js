@@ -8,6 +8,7 @@ import { createDatabase } from '../src/database.js'
 
 const mappingPath = resolve(fileURLToPath(new URL('../../database/mappings/online-retail-v1.json', import.meta.url)))
 const candidateMappingPath = resolve(fileURLToPath(new URL('../../database/mappings/online-retail-v1.1.0-rule-candidate.json', import.meta.url)))
+const syntheticMappingPath = resolve(fileURLToPath(new URL('../../database/mappings/synthetic-retail-v1.json', import.meta.url)))
 
 test('loads the retail mapping as a fail-closed draft with pending metrics', async () => {
   const mapping = await loadMapping(mappingPath)
@@ -79,6 +80,20 @@ test('generates the Dashboard view and config from the development-approved mapp
   assert.equal(adapter.config.currency, mapping.currency.code)
   assert.equal(adapter.config.productRanking, 'gross')
   assert.equal(Object.hasOwn(adapter.config.columns, 'returns'), false)
+})
+
+test('generates Backend analytics config from an approved existing view and semantic null policy', async () => {
+  const mapping = await loadMapping(syntheticMappingPath)
+  const adapter = createDashboardAdapter(mapping)
+  assert.equal(adapter.sql, null)
+  assert.equal(adapter.config.datasetId, mapping.datasetId)
+  assert.equal(adapter.config.version, mapping.version)
+  assert.equal(adapter.config.view, 'sales_analytics_v1')
+  assert.deepEqual(adapter.config.nullPolicies, { returns: 'zero' })
+  assert.deepEqual(adapter.config.productLabels, {
+    schema: 'shop_demo', view: 'product_directory_v1',
+    columns: { productIdentifier: 'product_identifier', displayLabel: 'display_label' },
+  })
 })
 
 test('development-approved mappings reject non-loopback PostgreSQL targets', async () => {
