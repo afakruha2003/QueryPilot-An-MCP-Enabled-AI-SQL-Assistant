@@ -73,6 +73,10 @@ export function validateMapping(mapping) {
         (metric.status === 'approved' && typeof metric.definition !== 'string')) {
       throw new Error('A business metric definition is invalid.')
     }
+    if (metric.nullAggregation !== undefined &&
+        (!['zero', 'unknown'].includes(metric.nullAggregation) || typeof metric.nullSemantics !== 'string' || !metric.nullSemantics.trim())) {
+      throw new Error('A business metric null aggregation policy is invalid.')
+    }
   }
   if (mapping.decisionState !== undefined &&
       (!mapping.decisionState || mapping.decisionState.developmentRules !== 'approved' ||
@@ -170,7 +174,23 @@ export function validateMapping(mapping) {
   if (mapping.dashboardAdapter !== undefined) {
     const adapter = mapping.dashboardAdapter
     const id = (value) => typeof value === 'string' && identifierPattern.test(value)
-    if (!adapter || !id(adapter.schema) || !id(adapter.view) || !adapter.source || !adapter.eligibility ||
+    if (adapter?.existingView === true) {
+      const approvedView = mapping.approvedObjects.find(({ schema, name }) =>
+        schema === adapter.schema && name === adapter.view)
+      const columns = adapter.columns
+      const labelView = adapter.productLabelView === undefined ? null :
+        mapping.approvedObjects.find(({ schema, name }) => schema === adapter.schema && name === adapter.productLabelView)
+      if (!id(adapter.schema) || !id(adapter.view) || !approvedView || !columns ||
+          !id(columns.gross) || !id(columns.saleId) ||
+          Object.entries(columns).some(([key, value]) =>
+            !['gross', 'saleId', 'returns', 'returnId', 'date', 'country', 'product', 'saleUnits',
+              'productIdentifier', 'merchandiseRankingEligible'].includes(key) || !id(value) || !approvedView.columns.includes(value)) ||
+          !['gross', 'saleUnits'].includes(adapter.productRanking) || !/^[A-Z]{3}$/.test(adapter.currency) ||
+          (adapter.productLabelView !== undefined && (!id(adapter.productLabelView) || !labelView ||
+            !labelView.columns.includes('product_identifier') || !labelView.columns.includes('display_label')))) {
+        throw new Error('Existing Dashboard view mapping is invalid.')
+      }
+    } else if (!adapter || !id(adapter.schema) || !id(adapter.view) || !adapter.source || !adapter.eligibility ||
         Object.values(adapter.source).some((value) => !id(value)) ||
         !Number.isFinite(adapter.eligibility.quantityGreaterThan) ||
         !Number.isFinite(adapter.eligibility.unitPriceGreaterThan) ||
