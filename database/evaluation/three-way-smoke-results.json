@@ -1,0 +1,40 @@
+{
+  "fixture": "controlled-synthetic-smoke",
+  "question": "What were total paid gross sales across the entire dataset?",
+  "model": "gemini-3.5-flash-lite",
+  "modelSettings": {
+    "temperature": "provider default",
+    "timeoutMs": 30000
+  },
+  "mappingVersion": "synthetic-retail-v1-dev",
+  "expectedGrossSalesCad": 521,
+  "results": [
+    {
+      "mode": "llm-schema",
+      "status": "ok",
+      "responseMs": 1013.1,
+      "sql": "SELECT sum(gross) FROM shop_demo.sales_analytics_v1",
+      "resultCorrect": true,
+      "expectedGrossSalesCad": 521,
+      "actualGrossSalesCad": 521
+    },
+    {
+      "mode": "llm-mcp-no-semantic",
+      "status": "ok",
+      "responseMs": 6902.9,
+      "sql": "SELECT SUM(gross) FROM shop_demo.sales_analytics_v1",
+      "resultCorrect": true,
+      "expectedGrossSalesCad": 521,
+      "actualGrossSalesCad": 521
+    },
+    {
+      "mode": "llm-mcp-semantic",
+      "status": "ok",
+      "responseMs": 7250.7,
+      "sql": "SELECT sum(gross) AS total_paid_gross_sales FROM shop_demo.sales_analytics_v1",
+      "resultCorrect": true,
+      "expectedGrossSalesCad": 521,
+      "actualGrossSalesCad": 521
+    }
+  ]
+}
