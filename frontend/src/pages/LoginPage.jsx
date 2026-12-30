@@ -14,7 +14,7 @@ export default function LoginPage({ onPreview, onSignIn, onRecover, message, bus
           </span>
         </a>
         <span className="connection-chip">
-          <span className="status-dot status-muted" /> MCP Gateway: Preview
+          <span className="status-dot status-muted" /> Local UI demo available
         </span>
         <button
           className="theme-toggle"
@@ -99,10 +99,10 @@ export default function LoginPage({ onPreview, onSignIn, onRecover, message, bus
           </p>
           <button className="preview-link" onClick={onRecover} disabled={busy}>Forgot administrator password?</button>
           <button className="preview-link" onClick={onPreview} disabled={busy}>
-            ◉ &nbsp; Enter UI preview
+            ◉ &nbsp; Explore local UI demo
           </button>
           <p className="login-footnote centered">
-            Preview mode does not authenticate or connect to a database.
+            The local UI demo shows the interface only. It does not sign you in, grant admin access, or connect to a database.
           </p>
         </section>
       </div>

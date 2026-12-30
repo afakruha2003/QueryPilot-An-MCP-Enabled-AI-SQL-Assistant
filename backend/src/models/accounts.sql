@@ -13,10 +13,13 @@ CREATE TABLE IF NOT EXISTS app.accounts (
 CREATE TABLE IF NOT EXISTS app.sessions (
   token_hash text PRIMARY KEY,
   account_id bigint NOT NULL REFERENCES app.accounts(id) ON DELETE CASCADE,
-  last_activity timestamptz NOT NULL DEFAULT now()
+  last_activity timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE app.sessions ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 CREATE INDEX IF NOT EXISTS sessions_account_idx ON app.sessions(account_id);
 CREATE INDEX IF NOT EXISTS sessions_activity_idx ON app.sessions(last_activity);
+CREATE INDEX IF NOT EXISTS sessions_created_at_idx ON app.sessions(created_at);
 
 -- Keep immutable actor and target references after account deletion.
 CREATE TABLE IF NOT EXISTS app.audit_events (

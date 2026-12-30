@@ -47,7 +47,7 @@ const pageTitles = {
   'Business audit records': 'Business Audit Records',
 }
 
-export default function AppShell({ activePage, onNavigate, onSignOut, user, message, darkMode, onToggleTheme, children }) {
+export default function AppShell({ activePage, onNavigate, onSignOut, user, preview, message, darkMode, onToggleTheme, children }) {
   const [menuOpen, setMenuOpen] = useState(false)
 
   const navigateTo = (page) => {
@@ -89,7 +89,7 @@ export default function AppShell({ activePage, onNavigate, onSignOut, user, mess
           ×
         </button>
         <nav className="main-nav" id="main-navigation" aria-label="Main navigation">
-          {groups.filter((group) => user?.role !== 'employee' || group.label !== 'Business admin').map((group) => (
+          {groups.filter((group) => group.label !== 'Business admin' || user?.role === 'admin').map((group) => (
             <div className="nav-group" key={group.label}>
               <p className="nav-caption">{group.label}</p>
               {group.pages.map((page) => (
@@ -221,6 +221,10 @@ export default function AppShell({ activePage, onNavigate, onSignOut, user, mess
             )}
           </div>
         </header>
+        {preview && <div className="preview-banner" role="status">
+          <strong>Local UI demo</strong>
+          <span>This preview has no signed-in account, admin access, or live database connection.</span>
+        </div>}
         {message && <p role="status">{message}</p>}
         {children}
         <SiteFooter />

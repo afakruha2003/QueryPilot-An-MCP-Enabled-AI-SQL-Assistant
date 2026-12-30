@@ -20,6 +20,7 @@ const pages = {
   'Employee management': EmployeeManagementPage,
   'Business audit records': AuditRecordsPage,
 }
+const adminPages = new Set(['Retail record forms', 'Employee management', 'Business audit records'])
 
 export default function App() {
   const [darkMode, setDarkMode] = useState(() => {
@@ -40,7 +41,12 @@ export default function App() {
   const authenticated = Boolean(user || preview)
   const [activePage, setActivePage] = useState('Dashboard')
   const [loginMessage, setLoginMessage] = useState('')
-  const Page = pages[activePage]
+  const currentPage = adminPages.has(activePage) && user?.role !== 'admin' ? 'Dashboard' : activePage
+  const Page = pages[currentPage]
+
+  function navigateTo(page) {
+    setActivePage(adminPages.has(page) && user?.role !== 'admin' ? 'Dashboard' : page)
+  }
 
   useEffect(() => {
     const root = document.documentElement
@@ -59,7 +65,7 @@ export default function App() {
 
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [activePage, authenticated])
+  }, [currentPage, authenticated])
 
   function endSession(message = '') {
     setUser(null)
@@ -171,17 +177,18 @@ export default function App() {
 
   return (
     <AppShell
-      activePage={activePage}
-      onNavigate={setActivePage}
+      activePage={currentPage}
+      onNavigate={navigateTo}
       onSignOut={signOut}
       user={user}
+      preview={preview}
       message={loginMessage}
       darkMode={darkMode}
       onToggleTheme={() => setDarkMode((current) => !current)}
     >
       <Page
         key={retailGeneration}
-        onNavigate={setActivePage}
+        onNavigate={navigateTo}
         user={user}
         onPasswordChanged={() => endSession('Password changed. Sign in with your new password.')}
         darkMode={darkMode}

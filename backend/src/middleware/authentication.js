@@ -12,7 +12,9 @@ export const requireSession = route(async (req, res, next) => {
   const { rows: [account] } = await pool.query(
     `WITH active_session AS (
        UPDATE app.sessions SET last_activity = now()
-       WHERE token_hash = $1 AND last_activity > now() - interval '30 minutes'
+       WHERE token_hash = $1
+         AND last_activity > now() - interval '30 minutes'
+         AND created_at > now() - interval '8 hours'
        RETURNING account_id
      )
      SELECT ${accountFields} FROM app.accounts

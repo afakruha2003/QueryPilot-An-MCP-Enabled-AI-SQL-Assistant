@@ -23,7 +23,9 @@ export async function signIn(username, password, previousSessionHash) {
       [candidate.id, candidate.password_hash],
     )
     if (!account) throw invalidCredentials
-    await client.query("DELETE FROM app.sessions WHERE last_activity <= now() - interval '30 minutes'")
+    await client.query(`DELETE FROM app.sessions
+      WHERE last_activity <= now() - interval '30 minutes'
+         OR created_at <= now() - interval '8 hours'`)
     await client.query('DELETE FROM app.sessions WHERE token_hash = $1', [previousSessionHash])
     await client.query('INSERT INTO app.sessions (token_hash, account_id) VALUES ($1, $2)', [hashToken(token), account.id])
     return account
